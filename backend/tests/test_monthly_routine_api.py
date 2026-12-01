@@ -442,7 +442,7 @@ class TestCashFlowIncomeMapping:
 
 
 class TestSavingPotIncomeMapping:
-  def test_expected_income_reconciles_closed_month_without_transactions(
+  def test_income_and_expected_income_do_not_change_the_pot(
     self, auth_client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
   ):
     freeze_now(monkeypatch, datetime(2026, 8, 15, tzinfo=timezone.utc))
@@ -460,7 +460,8 @@ class TestSavingPotIncomeMapping:
     db_session.commit()
 
     synced = auth_client.get("/api/saving-pot").json()
-    assert synced["balance"] == 2000
+    assert synced["balance"] == 1000
+    assert synced["applications"] == []
     before_entries = db_session.query(SavingPotEntry).count()
 
     create_income(
@@ -473,13 +474,13 @@ class TestSavingPotIncomeMapping:
     assert routine(auth_client, 2026, 7, "USD")["expectedIncomeTotal"] == 500
 
     after = auth_client.get("/api/saving-pot").json()
-    assert after["balance"] == 2500
-    assert after["applications"][0]["amountApplied"] == 1500
-    assert db_session.query(SavingPotEntry).count() == before_entries + 1
+    assert after["balance"] == 1000
+    assert after["applications"] == []
+    assert db_session.query(SavingPotEntry).count() == before_entries
     history = auth_client.get("/api/saving-pot/history").json()["items"]
-    assert any(item["entryType"] == "month_reconciliation" for item in history)
+    assert not any(item["entryType"].startswith("month_") for item in history)
 
-    # Actual income still reconciles normally.
+    # Additional recorded income also leaves the pot untouched.
     create_tx(
       auth_client,
       type="income",
@@ -488,10 +489,10 @@ class TestSavingPotIncomeMapping:
       occurredAt="2026-07-22T00:00:00Z",
     )
     reconciled = auth_client.get("/api/saving-pot").json()
-    assert reconciled["balance"] == 2600
-    assert reconciled["applications"][0]["amountApplied"] == 1600
+    assert reconciled["balance"] == 1000
+    assert reconciled["applications"] == []
 
-  def test_fixed_expense_still_reconciles(
+  def test_fixed_expense_does_not_change_saving_pot(
     self, auth_client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
   ):
     freeze_now(monkeypatch, datetime(2026, 8, 15, tzinfo=timezone.utc))
@@ -506,11 +507,12 @@ class TestSavingPotIncomeMapping:
     row = db_session.query(SavingPot).filter(SavingPot.id == put.json()["id"]).one()
     row.created_at = datetime(2026, 7, 1, tzinfo=timezone.utc)
     db_session.commit()
-    assert auth_client.get("/api/saving-pot").json()["balance"] == 2000
+    assert auth_client.get("/api/saving-pot").json()["balance"] == 1000
 
     create_fixed(auth_client, amount=100, currency="USD", startMonth="2026-07", dueDay=20)
     reconciled = auth_client.get("/api/saving-pot").json()
-    assert reconciled["balance"] == 1900
+    assert reconciled["balance"] == 1000
+    assert reconciled["applications"] == []
 
 
 class TestExpectedIncomeFx:

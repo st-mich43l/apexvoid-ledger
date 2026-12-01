@@ -484,7 +484,7 @@ class TestRecurringFx:
 
 
 class TestSavingPotRecurringIntegration:
-  def test_historical_recurring_reconciles(
+  def test_historical_recurring_never_changes_the_pot(
     self, auth_client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
   ):
     from app.models import SavingPot
@@ -506,8 +506,8 @@ class TestSavingPotRecurringIntegration:
     db_session.commit()
 
     synced = auth_client.get("/api/saving-pot").json()
-    assert synced["balance"] == 2000
-    assert synced["applications"][0]["amountApplied"] == 1000
+    assert synced["balance"] == 1000
+    assert synced["applications"] == []
 
     create_recurring(
       auth_client,
@@ -519,22 +519,20 @@ class TestSavingPotRecurringIntegration:
     assert summary(auth_client, 2026, 7, "USD")["fixedExpenseTotal"] == 100
 
     reconciled = auth_client.get("/api/saving-pot").json()
-    assert reconciled["balance"] == 1900
-    assert reconciled["applications"][0]["amountApplied"] == 900
+    assert reconciled["balance"] == 1000
+    assert reconciled["applications"] == []
 
     history = auth_client.get("/api/saving-pot/history").json()["items"]
-    reconciles = [item for item in history if item["entryType"] == "month_reconciliation"]
-    assert len(reconciles) == 1
-    assert reconciles[0]["amount"] == -100
+    assert not any(item["entryType"].startswith("month_") for item in history)
 
     again = auth_client.get("/api/saving-pot").json()
-    assert again["balance"] == 1900
+    assert again["balance"] == 1000
     history2 = auth_client.get("/api/saving-pot/history").json()["items"]
     assert (
-      len([item for item in history2 if item["entryType"] == "month_reconciliation"]) == 1
+      not any(item["entryType"].startswith("month_") for item in history2)
     )
 
-  def test_creation_month_cutoff_for_recurring(
+  def test_creation_month_recurring_costs_do_not_affect_pot(
     self, auth_client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
   ):
     from app.models import SavingPot
@@ -567,11 +565,10 @@ class TestSavingPotRecurringIntegration:
     db_session.commit()
 
     synced = auth_client.get("/api/saving-pot").json()
-    # Creation-month window is Jul 15 → Aug 1: rent (Jul 5) excluded, internet included.
-    assert synced["applications"][0]["amountApplied"] == -500000
-    assert synced["balance"] == -500000
+    assert synced["applications"] == []
+    assert synced["balance"] == 0
 
-  def test_fx_failure_blocks_saving_pot_month(
+  def test_fx_failure_does_not_block_saving_pot_read(
     self, auth_client: TestClient, db_session: Session, monkeypatch: pytest.MonkeyPatch
   ):
     from app.models import SavingPot
@@ -600,4 +597,4 @@ class TestSavingPotRecurringIntegration:
     result = auth_client.get("/api/saving-pot").json()
     assert result["balance"] == 100
     assert result["applications"] == []
-    assert result["syncWarnings"]
+    assert result["syncWarnings"] == []

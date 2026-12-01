@@ -446,6 +446,7 @@ export type SavingPotEntryType =
   | 'month_apply'
   | 'month_reconciliation'
   | 'legacy_baseline'
+  | 'saving_transaction'
 
 export interface SavingPotEntry {
   id: string
@@ -579,6 +580,7 @@ export type SavingPotCloseStatus =
   | 'stale'
   | 'synced'
   | 'blocked'
+  | 'independent'
 
 export interface MonthlyCloseCurrent {
   reportingCurrency: CurrencyCode

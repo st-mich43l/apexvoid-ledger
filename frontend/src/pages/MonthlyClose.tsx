@@ -194,7 +194,6 @@ function CloseBody({
   const snapshot = summary.latestSnapshot
   const lastDay = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${summary.lastDay}T00:00:00Z`))
   const budgetCurrency = current.budgetCurrency
-  const potCurrency = current.savingPotCurrency
 
   return (
     <div className="space-y-5">
@@ -317,15 +316,8 @@ function CloseBody({
 
       <ReviewCard title="Saving Pot">
         {current.savingPotStatus === 'not_configured' && <p className="text-sm text-neutral-500 dark:text-neutral-400">No Saving Pot configured.</p>}
-        {current.savingPotStatus === 'not_applicable' && <p className="text-sm text-neutral-500 dark:text-neutral-400">Saving Pot was created after this month.</p>}
-        {current.savingPotStatus !== 'not_configured' && current.savingPotStatus !== 'not_applicable' && (
-          <>
-            <Line label={`${planningMonthLabel(year, month).split(' ')[0]} Cash Flow application`} amount={current.savingPotMonthAppliedAmount} currency={potCurrency} />
-            <p className="mt-2 text-sm text-neutral-700 dark:text-neutral-200">
-              Status: {current.savingPotStatus === 'synced' ? 'Synced' : current.savingPotStatus === 'blocked' ? 'Blocked' : current.savingPotStatus === 'stale' ? 'Needs sync' : 'Missing'}
-            </p>
-          </>
-        )}
+        {current.savingPotStatus === 'independent' && <p className="text-sm text-neutral-500 dark:text-neutral-400">Monthly close does not transfer or reconcile cash flow into the pot. Only expense transactions categorized as Saving update it automatically.</p>}
+        {current.savingPotStatus !== 'not_configured' && current.savingPotStatus !== 'independent' && <p className="text-sm text-neutral-500 dark:text-neutral-400">Legacy month-end cash-flow application; no new applications are created.</p>}
       </ReviewCard></div>
 
       {summary.closeEligible && <Button type="button" onClick={onClose}>Close {planningMonthLabel(year, month).split(' ')[0]}</Button>}

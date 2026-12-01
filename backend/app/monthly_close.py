@@ -14,16 +14,14 @@ from sqlalchemy.orm import Session, selectinload
 from pydantic.alias_generators import to_camel
 
 from .cashflow import month_range
-from .cashflow_report import MONEY_QUANTUM, compute_converted_month_totals, compute_converted_period_totals
+from .cashflow_report import MONEY_QUANTUM, compute_converted_month_totals
 from .exchange_rates import FrankfurterExchangeRateProvider
 from .models import MonthlyClose, MonthlyCloseSnapshot, User
 from .monthly_budget import monthly_budget_summary
 from .saving_pot_domain import (
   get_pot,
   month_application,
-  month_application_period,
   pot_applies_to_month,
-  synchronize_closed_months,
 )
 from .schemas import (
   MonthlyCloseCurrentRead,
@@ -54,11 +52,6 @@ DRIFT_FIELDS: tuple[tuple[str, str, str], ...] = (
   ("safe_to_spend", "Safe to spend", "budget"),
   ("unbudgeted_spend_total", "Unbudgeted spending", "budget"),
   ("budget_comparison_complete", "Budget comparison complete", "bool"),
-  ("saving_pot_exists", "Saving Pot configured", "bool"),
-  ("saving_pot_applicable", "Saving Pot applicable", "bool"),
-  ("saving_pot_currency", "Saving Pot currency", "text"),
-  ("saving_pot_month_applied_amount", "Saving Pot month application", "pot"),
-  ("saving_pot_synced", "Saving Pot synced", "bool"),
   ("conversion_complete", "Conversion complete", "bool"),
 )
 
@@ -202,37 +195,11 @@ def build_close_candidate(
   saving_pot_currency = pot.currency if pot is not None else None
   applied_amount: Decimal | None = None
   saving_pot_synced: bool | None = None
-  saving_pot_status = "not_configured"
-
-  if pot is None:
-    saving_pot_status = "not_configured"
-  elif not saving_pot_applicable:
-    saving_pot_status = "not_applicable"
-  else:
-    application = month_application(pot, year, month)
-    period_start, period_end = month_application_period(pot, year, month)
-    pot_totals = compute_converted_period_totals(
-      db, user.id, period_start, period_end, pot.currency, rate_provider
-    )
-    if not pot_totals.conversion_complete:
-      saving_pot_status = "blocked"
-      missing = ", ".join(sorted(pot_totals.unconverted_currencies))
-      blockers.append(
-        f"{_month_label(year, month)} cannot be closed yet. "
-        f"Saving Pot could not synchronize because FX rates were unavailable for: {missing}."
-      )
-    elif application is None:
-      saving_pot_status = "missing"
-      saving_pot_synced = False
-    else:
-      applied_amount = _money0(application.amount_applied)
-      expected = pot_totals.net_cash_flow.quantize(MONEY_QUANTUM)
-      if applied_amount == expected:
-        saving_pot_status = "synced"
-        saving_pot_synced = True
-      else:
-        saving_pot_status = "stale"
-        saving_pot_synced = False
+  saving_pot_status = "not_configured" if pot is None else "independent"
+  if pot is not None:
+    legacy_application = month_application(pot, year, month)
+    if legacy_application is not None:
+      applied_amount = _money0(legacy_application.amount_applied)
 
   planned_savings = _money(budget.planned_savings_amount) if budget.has_budget else None
   savings_variance = None
@@ -520,33 +487,6 @@ def _snapshot_from_candidate(
   )
 
 
-def _sync_saving_pot_for_close(
-  db: Session,
-  user: User,
-  year: int,
-  month: int,
-  rate_provider: FrankfurterExchangeRateProvider,
-  now: datetime,
-) -> None:
-  pot = get_pot(db, user.id, for_update=True)
-  if pot is None or not pot_applies_to_month(pot, year, month):
-    return
-  synchronize_closed_months(db, pot, rate_provider, now=now)
-  db.flush()
-  pot = get_pot(db, user.id)
-  if pot is None:
-    return
-  application = month_application(pot, year, month)
-  if application is None:
-    raise HTTPException(
-      status_code=409,
-      detail=(
-        f"{_month_label(year, month)} cannot be closed yet. "
-        "Saving Pot could not synchronize this month."
-      ),
-    )
-
-
 def close_month(
   db: Session,
   user: User,
@@ -578,7 +518,6 @@ def close_month(
   if candidate.blockers:
     raise HTTPException(status_code=409, detail=candidate.blockers[0])
 
-  _sync_saving_pot_for_close(db, user, year, month, rate_provider, now)
   candidate = build_close_candidate(db, user, year, month, rate_provider)
   if candidate.blockers:
     raise HTTPException(status_code=409, detail=candidate.blockers[0])
@@ -652,7 +591,6 @@ def reclose_month(
   if candidate.blockers:
     raise HTTPException(status_code=409, detail=candidate.blockers[0])
 
-  _sync_saving_pot_for_close(db, user, year, month, rate_provider, now)
   candidate = build_close_candidate(
     db, user, year, month, rate_provider, reporting_currency=reporting
   )

@@ -540,6 +540,46 @@ def test_authenticated_user_can_review_and_classify_bank_activity(
   assert db_session.query(Transaction).filter(Transaction.source == "sepay").count() == 1
 
 
+def test_classifying_sepay_as_saving_updates_pot_once(
+  auth_client: TestClient,
+  db_session: Session,
+  user,
+  monkeypatch,
+):
+  monkeypatch.setenv("SEPAY_WEBHOOK_API_KEY", "webhook-test-key")
+  add_account(db_session, user.id)
+  pot = auth_client.put("/api/saving-pot", json={"balance": 500, "currency": "VND"})
+  assert pot.status_code == 200, pot.text
+
+  accepted = auth_client.post(
+    "/api/integrations/sepay/webhook",
+    json=payload(transaction_id=92708, direction="out"),
+    headers=webhook_headers(),
+  )
+  assert accepted.status_code == 200, accepted.text
+  activity = auth_client.get("/api/bank-activities?year=2026&month=10").json()[0]
+  saving_id = next(
+    item["id"]
+    for item in auth_client.get("/api/categories?type=expense").json()
+    if item["name"] == "Saving"
+  )
+
+  response = auth_client.patch(
+    f"/api/bank-activities/{activity['id']}",
+    json={"classification": "expense", "categoryId": saving_id},
+  )
+  assert response.status_code == 200, response.text
+  assert auth_client.get("/api/saving-pot").json()["balance"] == 150500
+
+  duplicate = auth_client.patch(
+    f"/api/bank-activities/{activity['id']}",
+    json={"classification": "expense", "categoryId": saving_id},
+  )
+  assert duplicate.status_code == 200, duplicate.text
+  assert auth_client.get("/api/saving-pot").json()["balance"] == 150500
+  assert db_session.query(Transaction).filter(Transaction.source == "sepay").count() == 1
+
+
 def test_early_morning_vietnam_activity_uses_its_local_reporting_month(
   auth_client: TestClient,
   db_session: Session,

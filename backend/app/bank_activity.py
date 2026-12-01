@@ -12,8 +12,10 @@ from sqlalchemy.orm import Session
 
 from .cashflow import ensure_default_categories, normalize_category_name
 from .cashflow_report import period_entries
+from .exchange_rates import get_exchange_rate_provider
 from .models import Category, FinancialAccount, SePayBankActivity, Transaction
 from .net_worth import sync_if_due
+from .saving_pot_domain import synchronize_saving_transaction
 from .sepay import (
   SePayClient,
   SePayConfig,
@@ -347,6 +349,13 @@ def get_or_create_sepay_expense_transaction(
     .first()
   )
   if existing is not None:
+    synchronize_saving_transaction(
+      db,
+      activity.user_id,
+      existing.id,
+      existing,
+      get_exchange_rate_provider(),
+    )
     return existing
 
   transaction = Transaction(
@@ -362,6 +371,13 @@ def get_or_create_sepay_expense_transaction(
   )
   db.add(transaction)
   db.flush()
+  synchronize_saving_transaction(
+    db,
+    activity.user_id,
+    transaction.id,
+    transaction,
+    get_exchange_rate_provider(),
+  )
   return transaction
 
 
