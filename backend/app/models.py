@@ -402,7 +402,7 @@ class SavingPotEntry(Base):
     CheckConstraint(
       '"entryType" IN ('
       "'opening', 'manual_add', 'manual_subtract', 'balance_correction', "
-      "'month_apply', 'month_reconciliation', 'legacy_baseline'"
+      "'month_apply', 'month_reconciliation', 'legacy_baseline', 'saving_transaction'"
       ")",
       name="ck_saving_pot_entry_type",
     ),
@@ -416,6 +416,7 @@ class SavingPotEntry(Base):
       name="ck_saving_pot_entry_year_month",
     ),
     Index("ix_saving_pot_entry_pot_created", "savingPotId", "createdAt"),
+    Index("ix_saving_pot_entry_source_transaction", "savingPotId", "sourceTransactionId"),
   )
 
   id: Mapped[str] = mapped_column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -428,6 +429,7 @@ class SavingPotEntry(Base):
   year: Mapped[int | None] = mapped_column(Integer, nullable=True)
   month: Mapped[int | None] = mapped_column(Integer, nullable=True)
   note: Mapped[str | None] = mapped_column(String(240), nullable=True)
+  source_transaction_id: Mapped[str | None] = mapped_column("sourceTransactionId", String(36), nullable=True)
   created_at: Mapped[datetime] = mapped_column(
     "createdAt", DateTime(timezone=True), nullable=False, default=lambda: datetime.now(timezone.utc)
   )

@@ -13,7 +13,9 @@ from ..bank_activity import (
 )
 from ..cashflow import as_utc, month_range
 from ..database import get_db
+from ..exchange_rates import FrankfurterExchangeRateProvider, get_exchange_rate_provider
 from ..models import Category, FinancialAccount, SePayBankActivity, Transaction, User
+from ..saving_pot_domain import synchronize_saving_transaction
 from ..schemas import (
   BankActivityClassify,
   BankActivityClassification,
@@ -201,6 +203,7 @@ def classify_bank_activity(
   payload: BankActivityClassify,
   db: Session = Depends(get_db),
   current_user: User = Depends(require_password_changed),
+  rate_provider: FrankfurterExchangeRateProvider = Depends(get_exchange_rate_provider),
 ):
   activity = _owned_activity(db, activity_id, current_user.id)
   if activity.processing_status == "unmatched":
@@ -262,6 +265,17 @@ def classify_bank_activity(
   activity.processing_status = "pending_review" if classification == "unreviewed" else "processed"
   activity.processed_at = None if classification == "unreviewed" else datetime.now(timezone.utc)
   activity.processing_error = None
+  if activity.linked_transaction_id is not None:
+    transaction = db.get(Transaction, activity.linked_transaction_id)
+    if transaction is not None:
+      synchronize_saving_transaction(
+        db,
+        current_user.id,
+        transaction.id,
+        transaction,
+        rate_provider,
+        enabled=classification == "expense",
+      )
   db.commit()
   db.refresh(activity)
   return _serialize(db, activity)

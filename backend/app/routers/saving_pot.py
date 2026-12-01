@@ -4,20 +4,14 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..auth import require_password_changed
 from ..cashflow import as_utc
 from ..cashflow_report import MONEY_QUANTUM
 from ..database import get_db
-from ..exchange_rates import get_exchange_rate_provider
 from ..models import SavingPot, SavingPotEntry, User
-from ..saving_pot_domain import (
-  add_entry,
-  get_pot,
-  synchronize_closed_months,
-)
+from ..saving_pot_domain import add_entry, get_pot
 from ..schemas import (
   SavingPotAdjust,
   SavingPotEntryRead,
@@ -78,23 +72,13 @@ def _get_pot(db: Session, user_id: str, *, for_update: bool = False) -> SavingPo
 def get_saving_pot(
   db: Session = Depends(get_db),
   current_user: User = Depends(require_password_changed),
-  rate_provider: FrankfurterExchangeRateProvider = Depends(get_exchange_rate_provider),
 ):
   pot = _get_pot(db, current_user.id, for_update=True)
   if pot is None:
     raise HTTPException(status_code=404, detail="Saving pot not found")
 
-  changed, warnings = synchronize_closed_months(
-    db, pot, rate_provider, now=datetime.now(timezone.utc)
-  )
-  if changed:
-    db.commit()
-    pot = _get_pot(db, current_user.id)
-    assert pot is not None
-  else:
-    db.commit()  # release row lock
-
-  return _serialize(pot, warnings)
+  db.commit()  # release row lock; reading never applies Cash Flow
+  return _serialize(pot)
 
 
 @router.get("/history", response_model=SavingPotHistoryPage)
@@ -129,7 +113,6 @@ def upsert_saving_pot(
   payload: SavingPotUpsert,
   db: Session = Depends(get_db),
   current_user: User = Depends(require_password_changed),
-  rate_provider: FrankfurterExchangeRateProvider = Depends(get_exchange_rate_provider),
 ):
   currency = payload.currency or current_user.preferred_currency
   if currency is None:
@@ -189,15 +172,11 @@ def upsert_saving_pot(
       note=note,
     )
 
-  changed, warnings = synchronize_closed_months(db, pot, rate_provider, now=now)
-  if delta != 0 or changed:
-    db.commit()
-  else:
-    db.commit()
+  db.commit()
 
   pot = _get_pot(db, current_user.id)
   assert pot is not None
-  return _serialize(pot, warnings)
+  return _serialize(pot)
 
 
 @router.post("/adjust", response_model=SavingPotRead)
@@ -205,17 +184,12 @@ def adjust_saving_pot(
   payload: SavingPotAdjust,
   db: Session = Depends(get_db),
   current_user: User = Depends(require_password_changed),
-  rate_provider: FrankfurterExchangeRateProvider = Depends(get_exchange_rate_provider),
 ):
   pot = _get_pot(db, current_user.id, for_update=True)
   if pot is None:
     raise HTTPException(status_code=404, detail="Saving pot not found")
 
   now = datetime.now(timezone.utc)
-  changed, warnings = synchronize_closed_months(db, pot, rate_provider, now=now)
-  if changed:
-    db.flush()
-
   amount = Decimal(payload.amount).quantize(MONEY_QUANTUM)
   current = Decimal(pot.balance)
   if payload.direction == "add":
@@ -246,4 +220,4 @@ def adjust_saving_pot(
   db.commit()
   pot = _get_pot(db, current_user.id)
   assert pot is not None
-  return _serialize(pot, warnings)
+  return _serialize(pot)

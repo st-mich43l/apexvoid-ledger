@@ -404,7 +404,7 @@ class TestLoanDrift:
 
 
 class TestSavingPotClose:
-  def test_close_syncs_application_and_reconciliation(
+  def test_month_close_keeps_the_pot_independent_from_cash_flow(
     self,
     auth_client: TestClient,
     user: User,
@@ -424,20 +424,17 @@ class TestSavingPotClose:
     snap = result["latestSnapshot"]
     assert snap["netCashFlow"] == 10
     assert snap["savingPotApplicable"] is True
-    assert snap["savingPotMonthAppliedAmount"] == 10
-    assert snap["savingPotSynced"] is True
+    assert snap["savingPotMonthAppliedAmount"] is None
+    assert snap["savingPotSynced"] is None
+    assert result["current"]["savingPotStatus"] == "independent"
     apps = db_session.query(SavingPotMonthApplication).all()
-    assert len(apps) == 1
-    assert Decimal(apps[0].amount_applied) == Decimal("10.00")
+    assert apps == []
+    assert auth_client.get("/api/saving-pot").json()["balance"] == 0
 
     create_tx(auth_client, amount=1, currency="USD")
-    auth_client.get("/api/saving-pot")
-    db_session.expire_all()
-    apps = db_session.query(SavingPotMonthApplication).all()
-    assert Decimal(apps[0].amount_applied) == Decimal("9.00")
     drifted = get_close(auth_client)
     assert drifted["status"] == "needs_review"
-    assert "savingPotMonthAppliedAmount" in drifted["driftFields"]
+    assert "savingPotMonthAppliedAmount" not in drifted["driftFields"]
 
     reclosed = auth_client.post(
       "/api/monthly-close/2026/7/reclose",
@@ -445,9 +442,9 @@ class TestSavingPotClose:
     )
     assert reclosed.status_code == 200, reclosed.text
     assert reclosed.json()["latestSnapshot"]["revisionNumber"] == 2
-    assert reclosed.json()["latestSnapshot"]["savingPotMonthAppliedAmount"] == 9
+    assert reclosed.json()["latestSnapshot"]["savingPotMonthAppliedAmount"] is None
     first = db_session.query(MonthlyCloseSnapshot).filter_by(revision_number=1).one()
-    assert Decimal(first.saving_pot_month_applied_amount) == Decimal("10.00")
+    assert first.saving_pot_month_applied_amount is None
 
   def test_manual_adjustment_does_not_drift(
     self, auth_client: TestClient, user: User, db_session: Session, monkeypatch: pytest.MonkeyPatch

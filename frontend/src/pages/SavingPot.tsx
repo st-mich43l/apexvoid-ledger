@@ -21,18 +21,19 @@ const ENTRY_TITLES: Record<SavingPotEntryType, string> = {
   manual_add: 'Manual deposit',
   manual_subtract: 'Manual withdrawal',
   balance_correction: 'Balance correction',
-  month_apply: 'Monthly cash flow',
-  month_reconciliation: 'Cash flow reconciliation',
+  month_apply: 'Legacy monthly cash flow',
+  month_reconciliation: 'Legacy cash flow correction',
   legacy_baseline: 'Legacy balance',
+  saving_transaction: 'Saving transaction',
 }
 
 function entrySubtitle(entry: SavingPotEntry): string {
   if (entry.note) return entry.note
   if (entry.entryType === 'month_apply' && entry.year != null && entry.month != null) {
-    return `${monthLabel(entry.year, entry.month)} cash flow`
+    return `${monthLabel(entry.year, entry.month)} legacy cash flow application`
   }
   if (entry.entryType === 'month_reconciliation' && entry.year != null && entry.month != null) {
-    return `${monthLabel(entry.year, entry.month)} cash flow changed after it was previously applied`
+    return `${monthLabel(entry.year, entry.month)} legacy cash flow adjustment`
   }
   if (entry.entryType === 'opening') return 'Starting savings when the pot was created'
   if (entry.entryType === 'legacy_baseline') {
@@ -50,7 +51,7 @@ export function SavingPotPage() {
 
   return (
     <section>
-      <PageHeader eyebrow="Savings ledger" title="Saving Pot" description="Track the application-managed savings ledger; it is not added separately to Net Worth when bank assets already represent those funds." actions={pot ? (
+      <PageHeader eyebrow="Savings ledger" title="Saving Pot" description="Cash-flow net is never transferred here. Only expense transactions categorized as Saving update the pot automatically; use manual adjustments for other changes." actions={pot ? (
           <>
             <Button type="button" onClick={() => setAdjustDirection('add')}>Adjust savings</Button>
             <Button type="button" variant="outline" onClick={() => setShowCorrect(true)}>Correct balance</Button>
@@ -89,7 +90,7 @@ export function SavingPotPage() {
           {pot
             ? pot.balance < 0
               ? `Currency ${pot.currency}. Negative balance means a savings deficit after cash-flow applications.`
-              : `Currency ${pot.currency}. Add, subtract, or correct the balance; closed months sync from cash flow.`
+              : `Currency ${pot.currency}. Add, subtract, or correct the balance. Saving-category transactions update the pot; monthly Cash Flow does not.`
             : 'Create a pot and set your current savings to get started.'}
         </p>
       </Card>
@@ -97,7 +98,7 @@ export function SavingPotPage() {
       <div className="mt-8">
         <h3 className="font-semibold text-neutral-900 dark:text-neutral-50">Recent activity</h3>
         <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-          Every balance change is recorded here, including monthly cash flow and corrections.
+          Saving-category transactions and manual balance changes are recorded here. Older month-end cash-flow entries are preserved as legacy history.
         </p>
 
         {loading || historyLoading ? (

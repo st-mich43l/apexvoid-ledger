@@ -5,13 +5,18 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
-from sqlalchemy.exc import IntegrityError
+from fastapi import HTTPException
+from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 
-from .cashflow import as_utc, month_range
-from .cashflow_report import MONEY_QUANTUM, compute_converted_period_totals
-from .exchange_rates import FrankfurterExchangeRateProvider
-from .models import SavingPot, SavingPotEntry, SavingPotMonthApplication
+from .cashflow import as_utc, normalize_category_name, reporting_date, reporting_month
+from .cashflow_report import MONEY_QUANTUM
+from .exchange_rates import (
+  ExchangeRateProviderError,
+  FrankfurterExchangeRateProvider,
+  quote_for_date,
+)
+from .models import Category, SavingPot, SavingPotEntry, SavingPotMonthApplication, Transaction
 
 
 def get_pot(db: Session, user_id: str, *, for_update: bool = False) -> SavingPot | None:
@@ -27,17 +32,6 @@ def get_pot(db: Session, user_id: str, *, for_update: bool = False) -> SavingPot
   return query.first()
 
 
-def iter_months(start_year: int, start_month: int, end_year: int, end_month: int):
-  year, month = start_year, start_month
-  while (year, month) <= (end_year, end_month):
-    yield year, month
-    if month == 12:
-      year += 1
-      month = 1
-    else:
-      month += 1
-
-
 def add_entry(
   db: Session,
   pot: SavingPot,
@@ -48,6 +42,7 @@ def add_entry(
   year: int | None = None,
   month: int | None = None,
   note: str | None = None,
+  source_transaction_id: str | None = None,
 ) -> SavingPotEntry:
   stamp = now
   latest = (
@@ -67,21 +62,11 @@ def add_entry(
     year=year,
     month=month,
     note=note,
+    source_transaction_id=source_transaction_id,
     created_at=stamp,
   )
   db.add(entry)
   return entry
-
-
-def month_application_period(
-  pot: SavingPot, year: int, month: int
-) -> tuple[datetime, datetime]:
-  month_start, month_end = month_range(year, month)
-  created = as_utc(pot.created_at)
-  period_start = month_start
-  if year == created.year and month == created.month:
-    period_start = max(month_start, created)
-  return period_start, month_end
 
 
 def pot_applies_to_month(pot: SavingPot, year: int, month: int) -> bool:
@@ -98,132 +83,100 @@ def month_application(
   )
 
 
-def synchronize_closed_months(
+def synchronize_saving_transaction(
   db: Session,
-  pot: SavingPot,
+  user_id: str,
+  transaction_id: str,
+  transaction: Transaction | None,
   rate_provider: FrankfurterExchangeRateProvider,
   *,
+  enabled: bool = True,
   now: datetime | None = None,
-) -> tuple[bool, list[str]]:
-  """Synchronize/reconcile closed months. Returns (changed, sync_warnings)."""
-  now = as_utc(now or datetime.now(timezone.utc))
-  created = as_utc(pot.created_at)
-  applications_by_month = {(item.year, item.month): item for item in pot.applications}
-  changed = False
-  warnings: list[str] = []
+) -> bool:
+  """Apply only the delta from one explicitly categorized Saving transaction.
 
-  last_year, last_month = now.year, now.month
-  if last_month == 1:
-    last_year -= 1
-    last_month = 12
-  else:
-    last_month -= 1
+  Repeated calls are idempotent. Edits, category changes, and deletion reverse
+  or adjust the transaction's prior contribution instead of recalculating the
+  month's net Cash Flow.
+  """
+  pot = get_pot(db, user_id, for_update=True)
+  if pot is None:
+    return False
 
-  if (created.year, created.month) > (last_year, last_month):
-    return False, warnings
+  applied = db.query(func.coalesce(func.sum(SavingPotEntry.amount), 0)).filter(
+    SavingPotEntry.saving_pot_id == pot.id,
+    SavingPotEntry.entry_type == "saving_transaction",
+    SavingPotEntry.source_transaction_id == transaction_id,
+  ).scalar()
+  previous = Decimal(applied or 0).quantize(MONEY_QUANTUM)
 
-  for year, month in iter_months(created.year, created.month, last_year, last_month):
-    month_start, month_end = month_range(year, month)
-    if month_end > now:
-      continue
-
-    period_start, _ = month_application_period(pot, year, month)
-    totals = compute_converted_period_totals(
-      db, pot.user_id, period_start, month_end, pot.currency, rate_provider
-    )
-    if not totals.conversion_complete:
-      missing = ", ".join(sorted(totals.unconverted_currencies))
-      warnings.append(
-        f"{year}-{month:02d} could not be synchronized because FX rates were "
-        f"unavailable for: {missing}"
-      )
-      continue
-
-    calculated_net = totals.net_cash_flow.quantize(MONEY_QUANTUM)
-    application = applications_by_month.get((year, month))
-
-    if application is None:
-      delta = calculated_net
-      application = SavingPotMonthApplication(
-        saving_pot_id=pot.id,
-        year=year,
-        month=month,
-        amount_applied=calculated_net,
-        currency=pot.currency,
-        applied_at=now,
-      )
+  desired = Decimal("0.00")
+  category = (
+    db.query(Category)
+    .filter(Category.id == transaction.category_id, Category.user_id == user_id)
+    .first()
+    if transaction is not None
+    else None
+  )
+  saving_category = bool(
+    enabled
+    and transaction is not None
+    and transaction.user_id == user_id
+    and as_utc(transaction.created_at) >= as_utc(pot.created_at)
+    and transaction.transaction_type == "expense"
+    and category is not None
+    and category.category_type == "expense"
+    and category.normalized_name == normalize_category_name("Saving")
+  )
+  if saving_category:
+    amount = Decimal(transaction.amount)
+    if transaction.currency != pot.currency:
+      transaction_day = reporting_date(transaction.occurred_at)
       try:
-        with db.begin_nested():
-          db.add(application)
-          db.flush()
-      except IntegrityError:
-        application = (
-          db.query(SavingPotMonthApplication)
-          .filter(
-            SavingPotMonthApplication.saving_pot_id == pot.id,
-            SavingPotMonthApplication.year == year,
-            SavingPotMonthApplication.month == month,
-          )
-          .one()
+        rates = rate_provider.get_rates(
+          transaction.currency,
+          pot.currency,
+          transaction_day - timedelta(days=7),
+          transaction_day,
         )
-        applications_by_month[(year, month)] = application
-        previous = Decimal(application.amount_applied).quantize(MONEY_QUANTUM)
-        delta = (calculated_net - previous).quantize(MONEY_QUANTUM)
-        if delta == 0:
-          continue
-        application.amount_applied = calculated_net
-        application.applied_at = now
-        pot.balance = (Decimal(pot.balance) + delta).quantize(MONEY_QUANTUM)
-        pot.updated_at = now
-        add_entry(
-          db,
-          pot,
-          entry_type="month_reconciliation",
-          amount=delta,
-          now=now,
-          year=year,
-          month=month,
+      except ExchangeRateProviderError as error:
+        db.rollback()
+        raise HTTPException(
+          status_code=503,
+          detail="Saving transaction could not update the Saving Pot because exchange rates are unavailable",
+        ) from error
+      quote = quote_for_date(rates, transaction_day)
+      if quote is None:
+        db.rollback()
+        raise HTTPException(
+          status_code=503,
+          detail="Saving transaction could not update the Saving Pot because no historical exchange rate is available",
         )
-        changed = True
-        continue
+      amount *= quote.rate
+    desired = amount.quantize(MONEY_QUANTUM)
 
-      pot.applications.append(application)
-      applications_by_month[(year, month)] = application
-      if delta != 0:
-        pot.balance = (Decimal(pot.balance) + delta).quantize(MONEY_QUANTUM)
-        pot.updated_at = now
-        add_entry(
-          db,
-          pot,
-          entry_type="month_apply",
-          amount=delta,
-          now=now,
-          year=year,
-          month=month,
-        )
-        changed = True
-      else:
-        changed = True
-      continue
+  delta = (desired - previous).quantize(MONEY_QUANTUM)
+  if delta == 0:
+    return False
 
-    previous = Decimal(application.amount_applied).quantize(MONEY_QUANTUM)
-    delta = (calculated_net - previous).quantize(MONEY_QUANTUM)
-    if delta == 0:
-      continue
-
-    application.amount_applied = calculated_net
-    application.applied_at = now
-    pot.balance = (Decimal(pot.balance) + delta).quantize(MONEY_QUANTUM)
-    pot.updated_at = now
-    add_entry(
-      db,
-      pot,
-      entry_type="month_reconciliation",
-      amount=delta,
-      now=now,
-      year=year,
-      month=month,
-    )
-    changed = True
-
-  return changed, warnings
+  now = as_utc(now or datetime.now(timezone.utc))
+  pot.balance = (Decimal(pot.balance) + delta).quantize(MONEY_QUANTUM)
+  pot.updated_at = now
+  year = month = None
+  note = "Saving transaction removed or reclassified"
+  if transaction is not None:
+    year, month = reporting_month(transaction.occurred_at)
+    note = f"Saving transaction: {transaction.description or transaction.id}"
+  add_entry(
+    db,
+    pot,
+    entry_type="saving_transaction",
+    amount=delta,
+    now=now,
+    year=year,
+    month=month,
+    note=note[:240],
+    source_transaction_id=transaction_id,
+  )
+  db.flush()
+  return True

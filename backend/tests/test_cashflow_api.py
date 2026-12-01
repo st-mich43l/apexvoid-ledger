@@ -129,7 +129,7 @@ class TestCategories:
     first = categories(auth_client)
     second = categories(auth_client)
 
-    assert len(first) == len(second) == 22
+    assert len(first) == len(second) == 24
     assert {item["name"] for item in first if item["type"] == "expense"} == {
       "Food",
       "Housing",
@@ -142,6 +142,8 @@ class TestCategories:
       "Spa & Beauty",
       "Travel",
       "Hotel",
+      "Investment",
+      "Saving",
       "Gifts",
       "Loan",
       "Credit Card",
@@ -149,7 +151,7 @@ class TestCategories:
       "Monthly Living Budget",
       "Other",
     }
-    assert len({item["id"] for item in first}) == 22
+    assert len({item["id"] for item in first}) == 24
 
   def test_defaults_are_independent_per_user(
     self, auth_client: TestClient, other_auth_client: TestClient

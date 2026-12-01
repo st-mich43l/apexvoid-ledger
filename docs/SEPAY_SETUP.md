@@ -559,8 +559,9 @@ ordinary Expense with that category.
 The rule never classifies on amount alone. When its text/reference evidence is
 missing, conflicting, or insufficient, the activity stays uncategorized for
 review. Once classified, the expense appears in the month’s Cash Flow,
-expense summaries, category breakdown, budget actuals, Monthly Close, and
-Saving Pot reconciliation.
+expense summaries, category breakdown, budget actuals, and Monthly Close. Only
+an expense categorized as Saving contributes to the Saving Pot; monthly net
+cash flow is never transferred automatically.
 
 Webhook duplicate delivery is safe: the provider transaction identity can be
 stored only once, so a retry cannot create another activity or transaction. A
@@ -747,7 +748,8 @@ An accepted event follows this state model:
 
 Imported categorized expenses are ordinary monthly Cash Flow entries. They
 contribute to total expenses, the category breakdown, expense summaries,
-budget actuals, Monthly Close, and Saving Pot month reconciliation. If an
+budget actuals, and Monthly Close. Only SePay expenses categorized as Saving
+update the Saving Pot; other expenses and month-end net cash flow do not. If an
 imported SePay expense matches a recurring fixed-cost occurrence, the imported
 transaction is the authoritative occurrence and the generated recurring line
 is omitted, so the expense is counted once. Loan schedules remain estimates

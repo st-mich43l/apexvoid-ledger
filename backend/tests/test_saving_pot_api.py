@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -10,8 +10,7 @@ from app.exchange_rates import (
   ExchangeRateQuote,
   FrankfurterExchangeRateProvider,
 )
-from app.models import SavingPot, SavingPotEntry, SavingPotMonthApplication
-from app.routers import saving_pot as saving_pot_router
+from app.models import SavingPot, SavingPotEntry
 
 
 @pytest.fixture(autouse=True)
@@ -44,15 +43,6 @@ def deterministic_exchange_rates(monkeypatch: pytest.MonkeyPatch):
     ]
 
   monkeypatch.setattr(FrankfurterExchangeRateProvider, "get_rates", get_rates)
-
-
-def freeze_now(monkeypatch: pytest.MonkeyPatch, frozen: datetime) -> None:
-  class _FrozenDateTime:
-    @staticmethod
-    def now(tz=None):
-      return frozen if tz is not None else frozen.replace(tzinfo=None)
-
-  monkeypatch.setattr(saving_pot_router, "datetime", _FrozenDateTime)
 
 
 def categories(client: TestClient) -> list[dict]:
@@ -194,182 +184,116 @@ class TestSavingPotCrudAndLedger:
 
 
 class TestSavingPotMonthlySync:
-  def test_closed_month_applies_once_and_current_month_skipped(
+  def test_cash_flow_and_month_end_do_not_change_the_saving_pot(
     self,
     auth_client: TestClient,
-    db_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
   ):
-    freeze_now(monkeypatch, datetime(2026, 8, 15, 12, 0, tzinfo=timezone.utc))
+    put_pot(auth_client, 1000, currency="USD")
     create_transaction(auth_client, type="income", amount=200, occurredAt="2026-07-10T00:00:00Z")
     create_transaction(auth_client, type="expense", amount=50, occurredAt="2026-07-20T00:00:00Z")
     create_transaction(auth_client, type="income", amount=5000, occurredAt="2026-08-05T00:00:00Z")
 
-    pot = put_pot(auth_client, 1000)
-    row = db_session.query(SavingPot).filter(SavingPot.id == pot["id"]).one()
-    row.created_at = datetime(2026, 7, 1, tzinfo=timezone.utc)
-    db_session.commit()
-
-    first = auth_client.get("/api/saving-pot").json()
-    assert first["balance"] == 1150
-    assert len(first["applications"]) == 1
-    assert first["applications"][0]["amountApplied"] == 150
-
-    second = auth_client.get("/api/saving-pot").json()
-    assert second["balance"] == 1150
-    month_entries = [e for e in history(auth_client) if e["entryType"] == "month_apply"]
-    assert len(month_entries) == 1
-
-  def test_creation_month_excludes_pre_creation_activity(
-    self,
-    auth_client: TestClient,
-    db_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-  ):
-    freeze_now(monkeypatch, datetime(2026, 8, 15, 12, 0, tzinfo=timezone.utc))
-    create_transaction(auth_client, type="income", amount=500, occurredAt="2026-07-05T00:00:00Z")
-    create_transaction(auth_client, type="income", amount=200, occurredAt="2026-07-20T00:00:00Z")
-    create_transaction(auth_client, type="expense", amount=50, occurredAt="2026-07-25T00:00:00Z")
-
-    pot = put_pot(auth_client, 1000)
-    row = db_session.query(SavingPot).filter(SavingPot.id == pot["id"]).one()
-    row.created_at = datetime(2026, 7, 15, 12, 0, tzinfo=timezone.utc)
-    db_session.commit()
-
-    body = auth_client.get("/api/saving-pot").json()
-    assert body["balance"] == 1150
-    assert body["applications"][0]["amountApplied"] == 150
-
-  def test_month_before_pot_creation_not_applied(
-    self,
-    auth_client: TestClient,
-    db_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-  ):
-    freeze_now(monkeypatch, datetime(2026, 8, 15, 12, 0, tzinfo=timezone.utc))
-    create_transaction(auth_client, type="income", amount=300, occurredAt="2026-06-10T00:00:00Z")
-    create_transaction(auth_client, type="income", amount=40, occurredAt="2026-07-10T00:00:00Z")
-    pot = put_pot(auth_client, 500)
-    row = db_session.query(SavingPot).filter(SavingPot.id == pot["id"]).one()
-    row.created_at = datetime(2026, 7, 5, tzinfo=timezone.utc)
-    db_session.commit()
-
-    body = auth_client.get("/api/saving-pot").json()
-    assert body["balance"] == 540
-    assert len(body["applications"]) == 1
-    assert body["applications"][0]["month"] == 7
-
-  def test_negative_month_can_drive_balance_negative(
-    self,
-    auth_client: TestClient,
-    db_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-  ):
-    freeze_now(monkeypatch, datetime(2026, 8, 15, 12, 0, tzinfo=timezone.utc))
-    create_transaction(auth_client, type="expense", amount=80, occurredAt="2026-07-12T00:00:00Z")
-    pot = put_pot(auth_client, 50)
-    row = db_session.query(SavingPot).filter(SavingPot.id == pot["id"]).one()
-    row.created_at = datetime(2026, 7, 1, tzinfo=timezone.utc)
-    db_session.commit()
-
-    body = auth_client.get("/api/saving-pot").json()
-    assert body["balance"] == -30
-    assert body["applications"][0]["amountApplied"] == -80
+    result = auth_client.get("/api/saving-pot").json()
+    assert result["balance"] == 1000
+    assert result["applications"] == []
+    assert not any(item["entryType"].startswith("month_") for item in history(auth_client))
 
 
 class TestSavingPotReconciliation:
-  def test_historical_expense_reconciles_delta(
+  def test_only_saving_transactions_adjust_the_pot_and_changes_reverse_deltas(
     self,
     auth_client: TestClient,
     db_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
   ):
-    freeze_now(monkeypatch, datetime(2026, 8, 15, 12, 0, tzinfo=timezone.utc))
-    create_transaction(auth_client, type="income", amount=200, occurredAt="2026-07-10T00:00:00Z")
-    create_transaction(auth_client, type="expense", amount=50, occurredAt="2026-07-12T00:00:00Z")
-    pot = put_pot(auth_client, 1000)
-    row = db_session.query(SavingPot).filter(SavingPot.id == pot["id"]).one()
-    row.created_at = datetime(2026, 7, 1, tzinfo=timezone.utc)
-    db_session.commit()
+    pot = put_pot(auth_client, 100, currency="USD")
+    saving = category(auth_client, "Saving", "expense")
+    food = category(auth_client, "Food", "expense")
+    investment = category(auth_client, "Investment", "expense")
 
-    assert auth_client.get("/api/saving-pot").json()["balance"] == 1150
+    create_transaction(auth_client, categoryId=food["id"], amount=30)
+    create_transaction(auth_client, categoryId=investment["id"], amount=200)
+    assert auth_client.get("/api/saving-pot").json()["balance"] == 100
 
-    create_transaction(auth_client, type="expense", amount=25, occurredAt="2026-07-18T00:00:00Z")
-    reconciled = auth_client.get("/api/saving-pot").json()
-    assert reconciled["balance"] == 1125
-    assert reconciled["applications"][0]["amountApplied"] == 125
-    assert history(auth_client)[0]["entryType"] == "month_reconciliation"
-    assert history(auth_client)[0]["amount"] == -25
-
-    again = auth_client.get("/api/saving-pot").json()
-    assert again["balance"] == 1125
-    assert sum(1 for e in history(auth_client) if e["entryType"] == "month_reconciliation") == 1
-
-  def test_edit_and_delete_transaction_reconcile(
-    self,
-    auth_client: TestClient,
-    db_session: Session,
-    monkeypatch: pytest.MonkeyPatch,
-  ):
-    freeze_now(monkeypatch, datetime(2026, 8, 15, 12, 0, tzinfo=timezone.utc))
-    expense = create_transaction(
-      auth_client, type="expense", amount=30, occurredAt="2026-07-12T00:00:00Z"
-    )
-    create_transaction(auth_client, type="income", amount=100, occurredAt="2026-07-10T00:00:00Z")
-    pot = put_pot(auth_client, 0)
-    row = db_session.query(SavingPot).filter(SavingPot.id == pot["id"]).one()
-    row.created_at = datetime(2026, 7, 1, tzinfo=timezone.utc)
-    db_session.commit()
-    assert auth_client.get("/api/saving-pot").json()["balance"] == 70
+    saving_tx = create_transaction(auth_client, categoryId=saving["id"], amount=50)
+    assert auth_client.get("/api/saving-pot").json()["balance"] == 150
+    assert auth_client.get("/api/saving-pot").json()["balance"] == 150
 
     updated = auth_client.put(
-      f"/api/transactions/{expense['id']}",
+      f"/api/transactions/{saving_tx['id']}",
       json={
         "type": "expense",
-        "categoryId": expense["categoryId"],
-        "amount": 50,
+        "categoryId": saving["id"],
+        "amount": 75,
         "currency": "USD",
-        "occurredAt": "2026-07-12T00:00:00Z",
+        "occurredAt": saving_tx["occurredAt"],
         "description": None,
       },
     )
     assert updated.status_code == 200
-    assert auth_client.get("/api/saving-pot").json()["balance"] == 50
+    assert auth_client.get("/api/saving-pot").json()["balance"] == 175
 
-    deleted = auth_client.delete(f"/api/transactions/{expense['id']}")
-    assert deleted.status_code == 204
+    reclassified = auth_client.put(
+      f"/api/transactions/{saving_tx['id']}",
+      json={
+        "type": "expense",
+        "categoryId": food["id"],
+        "amount": 75,
+        "currency": "USD",
+        "occurredAt": saving_tx["occurredAt"],
+        "description": None,
+      },
+    )
+    assert reclassified.status_code == 200
     assert auth_client.get("/api/saving-pot").json()["balance"] == 100
+
+    restored = auth_client.put(
+      f"/api/transactions/{saving_tx['id']}",
+      json={
+        "type": "expense",
+        "categoryId": saving["id"],
+        "amount": 75,
+        "currency": "USD",
+        "occurredAt": saving_tx["occurredAt"],
+        "description": None,
+      },
+    )
+    assert restored.status_code == 200
+    assert auth_client.get("/api/saving-pot").json()["balance"] == 175
+
+    assert auth_client.delete(f"/api/transactions/{saving_tx['id']}").status_code == 204
+    assert auth_client.get("/api/saving-pot").json()["balance"] == 100
+    entries = db_session.query(SavingPotEntry).filter_by(saving_pot_id=pot["id"]).all()
+    linked = [entry for entry in entries if entry.source_transaction_id == saving_tx["id"]]
+    assert [entry.amount for entry in linked] == [50, 25, -75, 75, -75]
+    assert all(entry.entry_type == "saving_transaction" for entry in linked)
 
 
 class TestSavingPotFxSafety:
-  def test_incomplete_fx_does_not_mutate_balance(
+  def test_missing_fx_rejects_saving_transaction_atomically(
     self,
     auth_client: TestClient,
     db_session: Session,
     monkeypatch: pytest.MonkeyPatch,
   ):
-    freeze_now(monkeypatch, datetime(2026, 8, 15, 12, 0, tzinfo=timezone.utc))
+    pot = put_pot(auth_client, 1000, currency="VND")
+    saving = category(auth_client, "Saving", "expense")
 
     def failing_rates(*_args, **_kwargs):
       raise ExchangeRateProviderError("provider down")
 
     monkeypatch.setattr(FrankfurterExchangeRateProvider, "get_rates", failing_rates)
 
-    create_transaction(auth_client, type="expense", amount=10, currency="USD", occurredAt="2026-07-12T00:00:00Z")
-    create_transaction(
-      auth_client,
-      type="expense",
-      amount=5,
-      currency="EUR",
-      occurredAt="2026-07-13T00:00:00Z",
+    response = auth_client.post(
+      "/api/transactions",
+      json={
+        "type": "expense",
+        "categoryId": saving["id"],
+        "amount": 10,
+        "currency": "USD",
+        "occurredAt": "2026-07-12T00:00:00Z",
+      },
     )
-    pot = put_pot(auth_client, 1000, currency="USD")
-    row = db_session.query(SavingPot).filter(SavingPot.id == pot["id"]).one()
-    row.created_at = datetime(2026, 7, 1, tzinfo=timezone.utc)
-    db_session.commit()
-
-    body = auth_client.get("/api/saving-pot").json()
-    assert body["balance"] == 1000
-    assert body["applications"] == []
-    assert body["syncWarnings"]
-    assert db_session.query(SavingPotMonthApplication).count() == 0
+    assert response.status_code == 503
+    assert auth_client.get("/api/transactions").json() == []
+    assert auth_client.get("/api/saving-pot").json()["balance"] == 1000
+    assert db_session.query(SavingPotEntry).filter_by(saving_pot_id=pot["id"]).count() == 1

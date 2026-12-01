@@ -257,7 +257,7 @@ export function RecurringExpenseFormDialog({
               </label>
               {historicalWarning && (
                 <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
-                  This changes historical Cash Flow and may cause your Saving Pot to reconcile the affected closed month.
+                  This changes historical Cash Flow. Scheduled expenses never change the Saving Pot; only recorded expenses categorized as Saving do.
                 </p>
               )}
             </>

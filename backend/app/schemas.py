@@ -684,6 +684,7 @@ SavingPotEntryType = Literal[
   "month_apply",
   "month_reconciliation",
   "legacy_baseline",
+  "saving_transaction",
 ]
 SavingPotNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=240)]
 
@@ -788,6 +789,7 @@ SavingPotCloseStatus = Literal[
   "stale",
   "synced",
   "blocked",
+  "independent",
 ]
 CloseNote = Annotated[
   str,

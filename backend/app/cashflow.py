@@ -22,6 +22,8 @@ DEFAULT_CATEGORIES = {
     ("Spa & Beauty", "💆"),
     ("Travel", "✈️"),
     ("Hotel", "🏨"),
+    ("Investment", "📈"),
+    ("Saving", "💰"),
     ("Gifts", "🎁"),
     ("Loan", "🏦"),
     ("Credit Card", "💳"),

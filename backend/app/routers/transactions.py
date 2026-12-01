@@ -7,7 +7,9 @@ from sqlalchemy.orm import Session
 from ..auth import require_password_changed
 from ..cashflow import as_utc, month_range
 from ..database import get_db
+from ..exchange_rates import FrankfurterExchangeRateProvider, get_exchange_rate_provider
 from ..models import Category, Transaction, User
+from ..saving_pot_domain import synchronize_saving_transaction
 from ..schemas import (
   TransactionCreate,
   TransactionRead,
@@ -104,6 +106,7 @@ def create_transaction(
   payload: TransactionCreate,
   db: Session = Depends(get_db),
   current_user: User = Depends(require_password_changed),
+  rate_provider: FrankfurterExchangeRateProvider = Depends(get_exchange_rate_provider),
 ):
   category = _get_category_or_404(db, payload.category_id, current_user.id)
   _validate_category(category, payload.type, require_active=True)
@@ -122,6 +125,8 @@ def create_transaction(
     source="manual",
   )
   db.add(transaction)
+  db.flush()
+  synchronize_saving_transaction(db, current_user.id, transaction.id, transaction, rate_provider)
   db.commit()
   db.refresh(transaction)
   return _serialize(transaction)
@@ -132,6 +137,7 @@ def create_weekly_expenses(
   payload: WeeklyExpenseBatchCreate,
   db: Session = Depends(get_db),
   current_user: User = Depends(require_password_changed),
+  rate_provider: FrankfurterExchangeRateProvider = Depends(get_exchange_rate_provider),
 ):
   category_ids = [entry.category_id for entry in payload.entries]
   owned_categories = (
@@ -167,6 +173,9 @@ def create_weekly_expenses(
     for entry in payload.entries
   ]
   db.add_all(transactions)
+  db.flush()
+  for transaction in transactions:
+    synchronize_saving_transaction(db, current_user.id, transaction.id, transaction, rate_provider)
   db.commit()
   for transaction in transactions:
     db.refresh(transaction)
@@ -179,6 +188,7 @@ def update_transaction(
   payload: TransactionUpdate,
   db: Session = Depends(get_db),
   current_user: User = Depends(require_password_changed),
+  rate_provider: FrankfurterExchangeRateProvider = Depends(get_exchange_rate_provider),
 ):
   transaction = _get_or_404(db, transaction_id, current_user.id)
   changes = payload.model_dump(exclude_unset=True)
@@ -205,6 +215,7 @@ def update_transaction(
     transaction.occurred_at = as_utc(changes["occurred_at"])
   if "description" in changes:
     transaction.description = changes["description"]
+  synchronize_saving_transaction(db, current_user.id, transaction.id, transaction, rate_provider)
   db.commit()
   db.refresh(transaction)
   return _serialize(transaction)
@@ -215,7 +226,16 @@ def delete_transaction(
   transaction_id: str,
   db: Session = Depends(get_db),
   current_user: User = Depends(require_password_changed),
+  rate_provider: FrankfurterExchangeRateProvider = Depends(get_exchange_rate_provider),
 ):
   transaction = _get_or_404(db, transaction_id, current_user.id)
+  synchronize_saving_transaction(
+    db,
+    current_user.id,
+    transaction.id,
+    transaction,
+    rate_provider,
+    enabled=False,
+  )
   db.delete(transaction)
   db.commit()
