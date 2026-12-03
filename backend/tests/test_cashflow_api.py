@@ -267,6 +267,59 @@ class TestTransactions:
     assert [item["id"] for item in response.json()] == [newer["id"], older["id"]]
     assert older["currency"] == "USD"
 
+  def test_swapping_is_listed_but_excluded_from_cash_flow(self, auth_client: TestClient):
+    food = category(auth_client, "Food", "expense")
+    salary = category(auth_client, "Salary", "income")
+    create_transaction(auth_client, amount=30, occurredAt="2026-08-12T08:30:00Z")
+    create_transaction(
+      auth_client,
+      type="income",
+      categoryId=salary["id"],
+      amount=100,
+      occurredAt="2026-08-12T08:30:00Z",
+    )
+    swapping = auth_client.post(
+      "/api/transactions",
+      json={
+        "type": "swapping",
+        "amount": 5000,
+        "currency": "USD",
+        "occurredAt": "2026-08-12T08:30:00Z",
+        "description": "Exchange cash",
+      },
+    )
+    assert swapping.status_code == 201, swapping.text
+    assert swapping.json()["categoryId"] is None
+    assert swapping.json()["categoryName"] == "Swapping"
+
+    summary = auth_client.get(
+      "/api/cashflow/summary?year=2026&month=8&currency=USD"
+    ).json()
+    assert summary["income"] == 100
+    assert summary["expenses"] == 30
+    assert summary["netCashFlow"] == 70
+    assert summary["transactionCount"] == 2
+    assert auth_client.get("/api/transactions?type=swapping").json()[0]["id"] == swapping.json()["id"]
+    assert auth_client.put(
+      f"/api/transactions/{swapping.json()['id']}", json={"type": "expense"}
+    ).status_code == 422
+    became_expense = auth_client.put(
+      f"/api/transactions/{swapping.json()['id']}",
+      json={"type": "expense", "categoryId": food["id"]},
+    )
+    assert became_expense.status_code == 200, became_expense.text
+    assert auth_client.get(
+      "/api/cashflow/summary?year=2026&month=8&currency=USD"
+    ).json()["expenses"] == 5030
+    became_swap = auth_client.put(
+      f"/api/transactions/{swapping.json()['id']}", json={"type": "swapping"}
+    )
+    assert became_swap.status_code == 200, became_swap.text
+    assert became_swap.json()["categoryId"] is None
+    assert auth_client.get(
+      "/api/cashflow/summary?year=2026&month=8&currency=USD"
+    ).json()["expenses"] == 30
+
   def test_filters_by_month_type_and_category(self, auth_client: TestClient):
     food = category(auth_client, "Food", "expense")
     salary = category(auth_client, "Salary", "income")

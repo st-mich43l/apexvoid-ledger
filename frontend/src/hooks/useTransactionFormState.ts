@@ -16,7 +16,7 @@ function initialValues(currency: CurrencyCode, transaction?: LedgerTransaction):
   if (transaction) {
     return {
       type: transaction.type,
-      categoryId: transaction.categoryId,
+      categoryId: transaction.categoryId ?? '',
       amount: String(transaction.amount),
       currency: transaction.currency,
       occurredAt: isoDateToDigits(transaction.occurredAt),
@@ -83,7 +83,7 @@ export function useTransactionFormState(
   }
 
   function validate(): string | null {
-    if (!values.categoryId) return 'Select a category.'
+    if (values.type !== 'swapping' && !values.categoryId) return 'Select a category.'
     const amount = Number(values.amount)
     if (!values.amount || !Number.isFinite(amount) || amount <= 0) {
       return 'Amount must be greater than 0.'
@@ -98,7 +98,7 @@ export function useTransactionFormState(
   function toInput(): TransactionInput {
     return {
       type: values.type,
-      categoryId: values.categoryId,
+      categoryId: values.type === 'swapping' ? null : values.categoryId,
       amount: Number(values.amount),
       currency: values.currency,
       occurredAt: `${dateDigitsToIso(values.occurredAt)}T12:00:00Z`,

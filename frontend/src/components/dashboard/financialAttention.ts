@@ -1,5 +1,4 @@
-import type { BankActivity, FinancialAccount, MonthlyBudgetSummary, MonthlyCloseSummary, NetWorthSummary } from '../../types'
-import { isEmptyUnclosedMonth } from '../../lib/monthlyClose'
+import type { BankActivity, FinancialAccount, MonthlyBudgetSummary, NetWorthSummary } from '../../types'
 
 export type AttentionTone = 'danger' | 'warning' | 'info'
 export interface FinancialAttentionItem {
@@ -15,14 +14,12 @@ export function deriveFinancialAttention({
   netWorth,
   accounts,
   activities,
-  close,
   unconvertedCurrencies,
 }: {
   budget: MonthlyBudgetSummary | null
   netWorth: NetWorthSummary | null
   accounts: FinancialAccount[]
   activities: BankActivity[]
-  close: MonthlyCloseSummary | null
   unconvertedCurrencies: string[]
 }): FinancialAttentionItem[] {
   const items: FinancialAttentionItem[] = []
@@ -42,10 +39,6 @@ export function deriveFinancialAttention({
   }
   const pendingReview = activities.filter((activity) => activity.processingStatus === 'pending_review').length
   if (pendingReview > 0) items.push({ id: 'bank-review', tone: 'info', title: `${pendingReview} bank activit${pendingReview === 1 ? 'y' : 'ies'} awaiting review`, detail: 'Review unclassified SePay activity before relying on the monthly picture.', to: '/cashflow' })
-  if (close && !isEmptyUnclosedMonth(close) && ['needs_review', 'blocked', 'ready_to_close'].includes(close.status)) {
-    const title = close.status === 'needs_review' ? 'Previous month changed after close' : close.status === 'blocked' ? 'Previous month cannot close yet' : 'Previous month is ready to close'
-    items.push({ id: 'monthly-close', tone: close.status === 'blocked' ? 'warning' : 'info', title, detail: close.blockers[0] ?? 'Review the month-end checkpoint and its current status.', to: `/monthly-close?year=${close.year}&month=${close.month}` })
-  }
   if (unconvertedCurrencies.length > 0) items.push({ id: 'conversion-incomplete', tone: 'warning', title: 'Some monthly totals are incomplete', detail: `${unconvertedCurrencies.join(', ')} could not be converted and is excluded from affected totals.`, to: '/cashflow' })
   return items
 }

@@ -290,7 +290,7 @@ class Transaction(Base):
   __tablename__ = "Transaction"
   __table_args__ = (
     CheckConstraint(
-      '"transactionType" IN (\'income\', \'expense\')', name="ck_transaction_type"
+      '"transactionType" IN (\'income\', \'expense\', \'swapping\')', name="ck_transaction_type"
     ),
     CheckConstraint("amount > 0", name="ck_transaction_amount_positive"),
     CheckConstraint(
@@ -306,8 +306,8 @@ class Transaction(Base):
     "userId", ForeignKey("User.id", ondelete="CASCADE"), nullable=False
   )
   transaction_type: Mapped[str] = mapped_column("transactionType", String(16), nullable=False)
-  category_id: Mapped[str] = mapped_column(
-    "categoryId", ForeignKey("Category.id", ondelete="RESTRICT"), nullable=False
+  category_id: Mapped[str | None] = mapped_column(
+    "categoryId", ForeignKey("Category.id", ondelete="RESTRICT"), nullable=True
   )
   amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
   currency: Mapped[str] = mapped_column(String(3), nullable=False)
@@ -326,7 +326,7 @@ class Transaction(Base):
     onupdate=lambda: datetime.now(timezone.utc),
   )
 
-  category: Mapped[Category] = relationship(back_populates="transactions", lazy="joined")
+  category: Mapped[Category | None] = relationship(back_populates="transactions", lazy="joined")
 
 
 class SavingPot(Base):

@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { useBankActivities } from '../hooks/useBankActivities'
 import { useCashFlowSummary } from '../hooks/useCashFlowSummary'
 import { useMonthlyBudget } from '../hooks/useMonthlyBudget'
-import { useMonthlyClose } from '../hooks/useMonthlyClose'
 import { useMonthlyRoutine } from '../hooks/useMonthlyRoutine'
 import { useNetWorth } from '../hooks/useNetWorth'
 import { useCurrency } from '../hooks/useCurrency'
@@ -36,12 +35,10 @@ export function Dashboard() {
   }, [])
   const { currency } = useCurrency()
   const { year, month } = currentReportingPeriod()
-  const previous = month === 1 ? { year: year - 1, month: 12 } : { year, month: month - 1 }
   const cashFlow = useCashFlowSummary(year, month, currency)
   const secondaryInsightsEnabled = desktopLayout || showMobileInsights
   const budget = useMonthlyBudget(year, month, secondaryInsightsEnabled)
   const routine = useMonthlyRoutine(year, month, currency, secondaryInsightsEnabled)
-  const monthlyClose = useMonthlyClose(previous.year, previous.month)
   const netWorth = useNetWorth()
   const bankActivities = useBankActivities(year, month)
   const unconvertedCurrencies = useMemo(() => [...new Set([
@@ -54,14 +51,13 @@ export function Dashboard() {
     netWorth: netWorth.summary,
     accounts: netWorth.accounts,
     activities: bankActivities.activities,
-    close: monthlyClose.summary,
     unconvertedCurrencies,
-  }), [bankActivities.activities, budget.summary, monthlyClose.summary, netWorth.accounts, netWorth.summary, unconvertedCurrencies])
-  const loadingAttention = netWorth.loading || bankActivities.loading || monthlyClose.loading || cashFlow.loading
+  }), [bankActivities.activities, budget.summary, netWorth.accounts, netWorth.summary, unconvertedCurrencies])
+  const loadingAttention = netWorth.loading || bankActivities.loading || cashFlow.loading
     || (secondaryInsightsEnabled && (budget.loading || routine.loading))
-  const hasError = cashFlow.error || budget.error || routine.error || monthlyClose.error || netWorth.error || bankActivities.error
+  const hasError = cashFlow.error || budget.error || routine.error || netWorth.error || bankActivities.error
   function retryDashboard() {
-    const retries = [cashFlow.reload(), monthlyClose.reload(), netWorth.reload(), bankActivities.reload()]
+    const retries = [cashFlow.reload(), netWorth.reload(), bankActivities.reload()]
     if (secondaryInsightsEnabled) retries.push(budget.reload(), routine.reload())
     void Promise.all(retries)
   }

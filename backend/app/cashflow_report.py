@@ -86,6 +86,7 @@ def period_entries(
     db.query(Transaction)
     .filter(
       Transaction.user_id == user_id,
+      Transaction.transaction_type.in_(("income", "expense")),
       Transaction.occurred_at >= start,
       Transaction.occurred_at < end,
     )

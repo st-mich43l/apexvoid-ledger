@@ -78,8 +78,8 @@ export function BudgetPage() {
     <section>
       <PlanningPageHeader stage="budget" eyebrow="Monthly planning" title="Spending control" description="See how much remains safe to spend, then guide discretionary spending by category." year={year} month={month} monthLabel={label} onNavigateMonth={navigateMonth}>
         <PlanningLink to={`/cashflow?year=${year}&month=${month}`}>Open Cash Flow</PlanningLink>
-        {closeState.summary?.status === 'needs_review' && <Badge tone="warning">Close needs review</Badge>}
         {closeState.summary?.status === 'closed' && <Badge tone="success">Month closed</Badge>}
+        {closeState.summary?.status === 'updating' && <Badge tone="primary">Month snapshot updating</Badge>}
       </PlanningPageHeader>
 
       {error && <Alert tone="danger" className="mb-5">{error}</Alert>}

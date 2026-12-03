@@ -34,7 +34,10 @@ function iconFor(activity: MonthlyActivity): string | null { return activity.kin
 function idFor(activity: MonthlyActivity): string { return activity.kind === 'transaction' ? activity.transaction.id : activity.kind === 'recurring-income' ? activity.income.id : activity.expense.id }
 
 function amountFor(activity: MonthlyActivity): string {
-  if (activity.kind === 'transaction') return `${activity.transaction.type === 'income' ? '+' : '-'}${formatCurrency(activity.transaction.amount, activity.transaction.currency)}`
+  if (activity.kind === 'transaction') {
+    const prefix = activity.transaction.type === 'swapping' ? '↔ ' : activity.transaction.type === 'income' ? '+' : '-'
+    return `${prefix}${formatCurrency(activity.transaction.amount, activity.transaction.currency)}`
+  }
   const item = activity.kind === 'recurring-income' ? activity.income : activity.expense
   return `${activity.kind === 'recurring-income' ? '+' : '-'}${formatCurrency(item.amount, item.currency)}`
 }
@@ -80,7 +83,7 @@ export function TransactionList({ transactions, recurringIncomes, recurringExpen
   const resetFilters = () => { setSearch(''); setType('all'); setCategory('all'); setSource('all') }
   const filters = <>
     <input aria-label="Search activity" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search description or category" className={controlClassName} />
-    <select aria-label="Filter activity type" value={type} onChange={(event) => setType(event.target.value as typeof type)} className={selectClassName}><option value="all">All types</option><option value="income">Income</option><option value="expense">Expense</option></select>
+    <select aria-label="Filter activity type" value={type} onChange={(event) => setType(event.target.value as typeof type)} className={selectClassName}><option value="all">All types</option><option value="income">Income</option><option value="expense">Expense</option><option value="swapping">Swapping</option></select>
     <select aria-label="Filter activity category" value={category} onChange={(event) => setCategory(event.target.value)} className={selectClassName}><option value="all">All categories</option>{categories.map((item) => <option key={item} value={item}>{item}</option>)}</select>
     <select aria-label="Filter activity source" value={source} onChange={(event) => setSource(event.target.value as SourceFilter)} className={selectClassName}><option value="all">All sources</option><option value="manual">Manual</option><option value="sepay">SePay</option><option value="scheduled-income">Scheduled income</option><option value="fixed-cost">Fixed cost</option></select>
     {hasFilters && <Button type="button" variant="ghost" size="sm" onClick={resetFilters}>Clear</Button>}

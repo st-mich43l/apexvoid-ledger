@@ -35,8 +35,16 @@ def _serialize(transaction: Transaction) -> TransactionRead:
     id=transaction.id,
     type=transaction.transaction_type,
     category_id=transaction.category_id,
-    category_name=transaction.category.name,
-    category_icon=transaction.category.icon,
+    category_name=(
+      "Swapping"
+      if transaction.transaction_type == "swapping"
+      else transaction.category.name if transaction.category else "Uncategorized"
+    ),
+    category_icon=(
+      "⇄"
+      if transaction.transaction_type == "swapping"
+      else transaction.category.icon if transaction.category else None
+    ),
     amount=transaction.amount,
     currency=transaction.currency,
     occurred_at=transaction.occurred_at,
@@ -80,7 +88,7 @@ def _validate_category(category: Category, transaction_type: str, require_active
 def list_transactions(
   year: int | None = Query(default=None, ge=1, le=9999),
   month: int | None = Query(default=None, ge=1, le=12),
-  transaction_type: Literal["income", "expense"] | None = Query(default=None, alias="type"),
+  transaction_type: Literal["income", "expense", "swapping"] | None = Query(default=None, alias="type"),
   category_id: str | None = Query(default=None, alias="categoryId"),
   db: Session = Depends(get_db),
   current_user: User = Depends(require_password_changed),
@@ -108,8 +116,15 @@ def create_transaction(
   current_user: User = Depends(require_password_changed),
   rate_provider: FrankfurterExchangeRateProvider = Depends(get_exchange_rate_provider),
 ):
-  category = _get_category_or_404(db, payload.category_id, current_user.id)
-  _validate_category(category, payload.type, require_active=True)
+  category = None
+  if payload.type == "swapping":
+    if payload.category_id is not None:
+      raise HTTPException(status_code=422, detail="Swapping transactions do not use a category")
+  else:
+    if payload.category_id is None:
+      raise HTTPException(status_code=422, detail="Select a category")
+    category = _get_category_or_404(db, payload.category_id, current_user.id)
+    _validate_category(category, payload.type, require_active=True)
   currency = payload.currency or current_user.preferred_currency
   if currency is None:
     raise HTTPException(status_code=422, detail="Select a currency before adding transactions")
@@ -117,7 +132,7 @@ def create_transaction(
   transaction = Transaction(
     user_id=current_user.id,
     transaction_type=payload.type,
-    category_id=category.id,
+    category_id=category.id if category is not None else None,
     amount=payload.amount,
     currency=currency,
     occurred_at=as_utc(payload.occurred_at),
@@ -192,18 +207,31 @@ def update_transaction(
 ):
   transaction = _get_or_404(db, transaction_id, current_user.id)
   changes = payload.model_dump(exclude_unset=True)
-  required_fields = ("type", "category_id", "amount", "currency", "occurred_at")
+  required_fields = ("type", "amount", "currency", "occurred_at")
   if any(changes.get(field) is None for field in required_fields if field in changes):
     raise HTTPException(status_code=422, detail="Transaction fields cannot be null")
 
   next_type = changes.get("type", transaction.transaction_type)
-  next_category_id = changes.get("category_id", transaction.category_id)
-  category = _get_category_or_404(db, next_category_id, current_user.id)
-  _validate_category(
-    category,
-    next_type,
-    require_active=next_category_id != transaction.category_id,
-  )
+  if (
+    "category_id" in changes
+    and changes["category_id"] is None
+    and next_type != "swapping"
+  ):
+    raise HTTPException(status_code=422, detail="Select a category")
+  next_category_id = None if next_type == "swapping" else changes.get("category_id", transaction.category_id)
+  category = None
+  if next_type == "swapping":
+    if "category_id" in changes and changes["category_id"] is not None:
+      raise HTTPException(status_code=422, detail="Swapping transactions do not use a category")
+  else:
+    if next_category_id is None:
+      raise HTTPException(status_code=422, detail="Select a category")
+    category = _get_category_or_404(db, next_category_id, current_user.id)
+    _validate_category(
+      category,
+      next_type,
+      require_active=next_category_id != transaction.category_id,
+    )
 
   transaction.transaction_type = next_type
   transaction.category_id = next_category_id
