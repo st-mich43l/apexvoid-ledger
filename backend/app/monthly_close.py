@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from pydantic.alias_generators import to_camel
 
-from .cashflow import month_range
+from .cashflow import month_range, reporting_month
 from .cashflow_report import MONEY_QUANTUM, compute_converted_month_totals
 from .exchange_rates import FrankfurterExchangeRateProvider
 from .models import MonthlyClose, MonthlyCloseSnapshot, User
@@ -396,6 +396,96 @@ def _history(close: MonthlyClose | None) -> list[MonthlyCloseSnapshotRead]:
   return [_snapshot_read(row) for row in rows]
 
 
+def auto_close_month(
+  db: Session,
+  user: User,
+  year: int,
+  month: int,
+  rate_provider: FrankfurterExchangeRateProvider,
+  *,
+  now: datetime | None = None,
+) -> bool:
+  """Create or refresh a completed month's snapshot without user review."""
+  now = now or datetime.now(timezone.utc)
+  if not month_is_past(year, month, now=now):
+    return False
+
+  close = _get_close(db, user.id, year, month, for_update=True)
+  latest = _latest_snapshot(close)
+  candidate = build_close_candidate(
+    db,
+    user,
+    year,
+    month,
+    rate_provider,
+    reporting_currency=latest.reporting_currency if latest is not None else None,
+  )
+  if candidate.blockers:
+    return False
+  if latest is not None:
+    drift_fields, _differences = compare_candidate_to_snapshot(candidate, latest)
+    if not drift_fields:
+      return False
+
+  if close is None:
+    close = MonthlyClose(
+      user_id=user.id,
+      year=year,
+      month=month,
+      created_at=now,
+      updated_at=now,
+    )
+    db.add(close)
+    try:
+      db.flush()
+    except IntegrityError:
+      db.rollback()
+      return False
+  else:
+    close.updated_at = now
+
+  revision = latest.revision_number + 1 if latest is not None else 1
+  db.add(_snapshot_from_candidate(close.id, revision, candidate, None, now))
+  try:
+    db.commit()
+  except IntegrityError:
+    db.rollback()
+    return False
+  return True
+
+
+def auto_close_latest_completed_months(
+  db: Session,
+  rate_provider: FrankfurterExchangeRateProvider,
+  *,
+  now: datetime | None = None,
+) -> int:
+  """Close the latest completed month and refresh existing snapshots per user."""
+  now = now or datetime.now(timezone.utc)
+  year, month = reporting_month(now)
+  if month == 1:
+    year, month = year - 1, 12
+  else:
+    month -= 1
+  updated = 0
+  for user in db.query(User).all():
+    periods = {
+      (row.year, row.month)
+      for row in db.query(MonthlyClose)
+      .filter(MonthlyClose.user_id == user.id)
+      .all()
+    }
+    periods.add((year, month))
+    for close_year, close_month in sorted(periods):
+      try:
+        updated += int(
+          auto_close_month(db, user, close_year, close_month, rate_provider, now=now)
+        )
+      except Exception:
+        db.rollback()
+  return updated
+
+
 def monthly_close_summary(
   db: Session,
   user: User,
@@ -422,7 +512,7 @@ def monthly_close_summary(
   elif latest is None:
     status = "blocked" if candidate.blockers else "ready_to_close"
   elif has_drift:
-    status = "needs_review"
+    status = "updating"
   else:
     status = "closed"
 
@@ -430,8 +520,8 @@ def monthly_close_summary(
     year=year,
     month=month,
     status=status,
-    close_eligible=status == "ready_to_close",
-    reclose_eligible=status == "needs_review" and not candidate.blockers,
+    close_eligible=False,
+    reclose_eligible=False,
     current=_current_read(candidate),
     latest_snapshot=_snapshot_read(latest) if latest is not None else None,
     has_drift=has_drift,

@@ -204,6 +204,25 @@ class TestMonthlyCloseIsolation:
 
 
 class TestCloseEligibility:
+  def test_scheduler_closes_completed_month_without_user_submission(
+    self,
+    auth_client: TestClient,
+    user: User,
+    db_session: Session,
+  ):
+    set_currency(db_session, user, "VND")
+    create_tx(auth_client, amount=250_000)
+    updated = close_domain.auto_close_latest_completed_months(
+      db_session,
+      FrankfurterExchangeRateProvider(),
+      now=datetime(2026, 8, 14, tzinfo=timezone.utc),
+    )
+    assert updated == 1
+    close = db_session.query(MonthlyClose).one()
+    assert (close.year, close.month) == (2026, 7)
+    snapshot = db_session.query(MonthlyCloseSnapshot).one()
+    assert Decimal(snapshot.expense_total) == Decimal("250000.00")
+
   def test_past_current_future_and_boundaries(
     self,
     auth_client: TestClient,
@@ -217,7 +236,7 @@ class TestCloseEligibility:
     august = get_close(auth_client, 2026, 8)
     september = get_close(auth_client, 2026, 9)
     assert july["status"] == "ready_to_close"
-    assert july["closeEligible"] is True
+    assert july["closeEligible"] is False
     assert august["status"] == "in_progress"
     assert august["closeEligible"] is False
     assert september["status"] == "in_progress"
@@ -311,7 +330,7 @@ class TestBudgetSnapshot:
     assert Decimal(row.planned_savings_amount) == Decimal("5000000.00")
     assert Decimal(row.planned_variable_budget_total) == Decimal("16000000.00")
     drifted = get_close(auth_client)
-    assert drifted["status"] == "needs_review"
+    assert drifted["status"] == "updating"
     assert drifted["hasDrift"] is True
     assert "plannedSavingsAmount" in drifted["driftFields"]
 
@@ -328,6 +347,26 @@ class TestNoBudget:
 
 
 class TestTransactionDrift:
+  def test_automatic_cycle_revises_snapshot_after_historical_edit(
+    self, auth_client: TestClient, user: User, db_session: Session, monkeypatch: pytest.MonkeyPatch
+  ):
+    freeze_now(monkeypatch, datetime(2026, 8, 14, tzinfo=timezone.utc))
+    set_currency(db_session, user, "VND")
+    close_month(auth_client)
+    create_tx(auth_client, amount=500_000)
+    assert get_close(auth_client)["status"] == "updating"
+
+    updated = close_domain.auto_close_latest_completed_months(
+      db_session,
+      FrankfurterExchangeRateProvider(),
+      now=datetime(2026, 8, 14, tzinfo=timezone.utc),
+    )
+    assert updated == 1
+    summary = get_close(auth_client)
+    assert summary["status"] == "closed"
+    assert summary["hasDrift"] is False
+    assert summary["latestSnapshot"]["revisionNumber"] == 2
+
   def test_add_and_delete_expense(
     self, auth_client: TestClient, user: User, db_session: Session, monkeypatch: pytest.MonkeyPatch
   ):
@@ -337,7 +376,7 @@ class TestTransactionDrift:
     assert first["status"] == "closed"
     created = create_tx(auth_client, amount=500_000)
     after_add = get_close(auth_client)
-    assert after_add["status"] == "needs_review"
+    assert after_add["status"] == "updating"
     assert "variableExpenseTotal" in after_add["driftFields"]
     assert "expenseTotal" in after_add["driftFields"]
     assert "netCashFlow" in after_add["driftFields"]
@@ -370,7 +409,7 @@ class TestRecurringDrift:
       },
     )
     income_drift = get_close(auth_client)
-    assert income_drift["status"] == "needs_review"
+    assert income_drift["status"] == "updating"
     assert "scheduledIncomeTotal" in income_drift["driftFields"]
     assert "incomeTotal" in income_drift["driftFields"]
     assert "netCashFlow" in income_drift["driftFields"]
@@ -433,7 +472,7 @@ class TestSavingPotClose:
 
     create_tx(auth_client, amount=1, currency="USD")
     drifted = get_close(auth_client)
-    assert drifted["status"] == "needs_review"
+    assert drifted["status"] == "updating"
     assert "savingPotMonthAppliedAmount" not in drifted["driftFields"]
 
     reclosed = auth_client.post(

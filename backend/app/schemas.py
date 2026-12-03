@@ -8,6 +8,7 @@ from pydantic.alias_generators import to_camel
 LoanType = Literal["secured", "unsecured"]
 ScheduleStatus = Literal["completed", "current", "upcoming"]
 CashFlowType = Literal["income", "expense"]
+TransactionType = Literal["income", "expense", "swapping"]
 TransactionSource = Literal["manual", "sepay"]
 
 USERNAME_PATTERN = r"^[a-zA-Z0-9_.-]+$"
@@ -179,8 +180,8 @@ class CategoryRead(CamelModel):
 
 
 class TransactionCreate(CamelModel):
-  type: CashFlowType
-  category_id: str
+  type: TransactionType
+  category_id: str | None = None
   amount: TransactionAmount
   currency: CurrencyCode | None = None
   occurred_at: datetime
@@ -195,7 +196,7 @@ class TransactionCreate(CamelModel):
 
 
 class TransactionUpdate(CamelModel):
-  type: CashFlowType | None = None
+  type: TransactionType | None = None
   category_id: str | None = None
   amount: TransactionAmount | None = None
   currency: CurrencyCode | None = None
@@ -241,8 +242,8 @@ class WeeklyExpenseBatchCreate(CamelModel):
 
 class TransactionRead(CamelModel):
   id: str
-  type: CashFlowType
-  category_id: str
+  type: TransactionType
+  category_id: str | None
   category_name: str
   category_icon: str | None
   amount: float
@@ -780,7 +781,7 @@ MonthlyCloseStatus = Literal[
   "ready_to_close",
   "blocked",
   "closed",
-  "needs_review",
+  "updating",
 ]
 SavingPotCloseStatus = Literal[
   "not_configured",

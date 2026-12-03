@@ -1,7 +1,8 @@
 import type { CurrencyCode } from './lib/currency'
 
 export type LoanType = 'secured' | 'unsecured'
-export type TransactionType = 'income' | 'expense'
+export type CashFlowType = 'income' | 'expense'
+export type TransactionType = CashFlowType | 'swapping'
 export type FinancialAccountStatus = 'verified' | 'stale' | 'unavailable' | 'inactive'
 export type SePayWebhookAuthType = 'none' | 'api_key' | 'hmac_sha256' | 'oauth2'
 export type BankActivityDirection = 'in' | 'out'
@@ -18,7 +19,7 @@ export type BankActivityClassification =
 export interface Category {
   id: string
   name: string
-  type: TransactionType
+  type: CashFlowType
   icon: string | null
   isActive: boolean
   createdAt: string
@@ -27,14 +28,14 @@ export interface Category {
 
 export interface CategoryInput {
   name: string
-  type: TransactionType
+  type: CashFlowType
   icon: string | null
 }
 
 export interface LedgerTransaction {
   id: string
   type: TransactionType
-  categoryId: string
+  categoryId: string | null
   categoryName: string
   categoryIcon: string | null
   amount: number
@@ -143,7 +144,7 @@ export interface NetWorthSummary {
 
 export interface TransactionInput {
   type: TransactionType
-  categoryId: string
+  categoryId: string | null
   amount: number
   currency: CurrencyCode
   occurredAt: string
@@ -572,7 +573,7 @@ export interface LoanDetail {
   principalRepaidPercent: number
 }
 
-export type MonthlyCloseStatus = 'in_progress' | 'ready_to_close' | 'blocked' | 'closed' | 'needs_review'
+export type MonthlyCloseStatus = 'in_progress' | 'ready_to_close' | 'blocked' | 'closed' | 'updating'
 export type SavingPotCloseStatus =
   | 'not_configured'
   | 'not_applicable'

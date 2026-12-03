@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ApiError, createCategory, deleteCategory, updateCategory } from '../../api'
-import type { Category, TransactionType } from '../../types'
+import type { Category, CashFlowType } from '../../types'
 import { Modal } from '../Modal'
 
 interface CategoryManagerDialogProps {
@@ -12,11 +12,11 @@ interface CategoryManagerDialogProps {
 interface Draft {
   id?: string
   name: string
-  type: TransactionType
+  type: CashFlowType
   icon: string
 }
 
-const emptyDraft = (type: TransactionType): Draft => ({ name: '', type, icon: '' })
+const emptyDraft = (type: CashFlowType): Draft => ({ name: '', type, icon: '' })
 
 export function CategoryManagerDialog({ categories, onClose, onChanged }: CategoryManagerDialogProps) {
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -94,7 +94,7 @@ export function CategoryManagerDialog({ categories, onClose, onChanged }: Catego
               <input autoFocus value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} disabled={saving} maxLength={80} className="mt-1 h-10 w-full rounded-xl border border-neutral-300 bg-white px-3 text-sm outline-none focus:border-violet-500 dark:border-neutral-700 dark:bg-neutral-950" />
             </label>
             <label className="text-xs font-medium text-neutral-600 dark:text-neutral-300">Type
-              <select value={draft.type} onChange={(event) => setDraft({ ...draft, type: event.target.value as TransactionType })} disabled={saving} className="mt-1 h-10 w-full rounded-xl border border-neutral-300 bg-white px-3 text-sm outline-none focus:border-violet-500 disabled:opacity-60 dark:border-neutral-700 dark:bg-neutral-950">
+              <select value={draft.type} onChange={(event) => setDraft({ ...draft, type: event.target.value as CashFlowType })} disabled={saving} className="mt-1 h-10 w-full rounded-xl border border-neutral-300 bg-white px-3 text-sm outline-none focus:border-violet-500 disabled:opacity-60 dark:border-neutral-700 dark:bg-neutral-950">
                 <option value="expense">Expense</option><option value="income">Income</option>
               </select>
             </label>

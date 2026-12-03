@@ -1,8 +1,11 @@
 import os
+import asyncio
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from starlette.middleware.sessions import SessionMiddleware
 
+from .monthly_close_scheduler import monthly_close_worker
 from .routers.auth import router as auth_router
 from .routers.bank_activities import router as bank_activities_router
 from .routers.cashflow import router as cashflow_router
@@ -20,7 +23,20 @@ from .routers.saving_pot import router as saving_pot_router
 from .routers.sepay_webhook import router as sepay_webhook_router
 from .routers.transactions import router as transactions_router
 
-app = FastAPI(title="apexvoid-ledger backend")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+  worker = None
+  if os.environ.get("MONTHLY_CLOSE_SCHEDULER_ENABLED", "false").lower() == "true":
+    worker = asyncio.create_task(monthly_close_worker())
+  try:
+    yield
+  finally:
+    if worker is not None:
+      worker.cancel()
+      await asyncio.gather(worker, return_exceptions=True)
+
+
+app = FastAPI(title="apexvoid-ledger backend", lifespan=lifespan)
 
 # No CORS middleware: the frontend only ever calls /api/* as same-origin relative
 # paths (nginx proxies /api/ to this service both in dev and prod), so cross-origin

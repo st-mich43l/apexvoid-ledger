@@ -43,9 +43,15 @@ export function TransactionFormFields({
         <select value={values.type} onChange={onTypeChange} disabled={disabled} className={inputClass}>
           <option value="expense">Expense</option>
           <option value="income">Income</option>
+          <option value="swapping">Swapping</option>
         </select>
       </label>
 
+      {values.type === 'swapping' ? (
+        <p className="self-center text-sm text-neutral-500 dark:text-neutral-400">
+          Records a swap in activity only; it does not move connected-account balances and is excluded from income, expenses, and net Cash Flow.
+        </p>
+      ) : (
       <label className={labelClass}>
         Category
         <select
@@ -64,6 +70,7 @@ export function TransactionFormFields({
           ))}
         </select>
       </label>
+      )}
 
       <label className={labelClass}>
         Amount

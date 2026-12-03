@@ -33,6 +33,7 @@ services:
       DATABASE_URL: {{ apexvoid_ledger_secrets.DATABASE_URL | to_json }}
       SECRET_KEY: {{ apexvoid_ledger_secrets.SECRET_KEY | to_json }}
       PORT: "4000"
+      MONTHLY_CLOSE_SCHEDULER_ENABLED: "true"
       VAPID_PUBLIC_KEY: {{ apexvoid_ledger_secrets.VAPID_PUBLIC_KEY | default('') | to_json }}
       PUSH_SUBSCRIPTION_KEY: {{ apexvoid_ledger_secrets.PUSH_SUBSCRIPTION_KEY | default('') | to_json }}
     volumes:

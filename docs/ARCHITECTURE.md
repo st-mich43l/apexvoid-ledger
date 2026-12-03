@@ -12,7 +12,8 @@ ApexVoid Ledger is a same-origin web application:
 - The React frontend is compiled into static files and served by Nginx.
 - Nginx serves the single-page application and proxies `/api/*` to FastAPI.
 - FastAPI owns authentication, authorization, business rules, calculations,
-  provider integrations, and database access.
+  provider integrations, database access, and an hourly automatic month-close
+  task.
 - PostgreSQL stores users and financial records.
 - SePay supplies the read-only balance for the primary bank account explicitly
   connected by each Ledger user and sends its bank activity to a public
@@ -45,13 +46,19 @@ keeps provider credentials and integration policy on the backend.
 | Service | Local container | Production role | Responsibility |
 | --- | --- | --- | --- |
 | Frontend | `apexvoid-ledger-frontend-1` | Nginx container behind shared routing | Serves the React SPA and proxies `/api/` to the backend. |
-| Backend | `apexvoid-ledger-backend-1` | FastAPI container | Session auth, API routers, domain logic, calculations, migrations, and provider calls. |
+| Backend | `apexvoid-ledger-backend-1` | FastAPI container | Session auth, API routers, domain logic, calculations, migrations, provider calls, and an hourly automatic month-close worker. |
 | PostgreSQL | `apexvoid-ledger-postgres-1` | PostgreSQL container with persistent volume | Durable application data and encrypted SePay credential ciphertext. |
 | Shared routing | Host-level routing project | Public HTTPS entry point | Terminates or routes public traffic to the frontend container in production. |
 
 Local Docker publishes the frontend on port `8080`, the backend on `4000`,
 and PostgreSQL on `5432`. Production uses the external routing network and
 does not need to publish those container ports publicly.
+
+The month-close worker is enabled in the local and production Compose
+configurations. It snapshots the latest completed Vietnam reporting month and
+refreshes existing snapshots when financial data changes; it does not require
+a user to approve, review, or submit a close. If FX data is temporarily
+unavailable, the worker retries on a later cycle.
 
 ## Request and authentication flow
 
