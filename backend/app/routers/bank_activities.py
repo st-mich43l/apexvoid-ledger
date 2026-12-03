@@ -62,8 +62,8 @@ def _serialize(db: Session, activity: SePayBankActivity) -> BankActivityRead:
     matched_kind=activity.matched_kind,
     matched_id=activity.matched_id,
     category_id=transaction.category_id if transaction else None,
-    category_name=transaction.category.name if transaction else None,
-    category_icon=transaction.category.icon if transaction else None,
+    category_name=transaction.category.name if transaction and transaction.category else None,
+    category_icon=transaction.category.icon if transaction and transaction.category else None,
     processed_at=activity.processed_at,
     received_at=activity.received_at,
   )
@@ -231,6 +231,12 @@ def classify_bank_activity(
     expected_type = "income" if classification == "income" else "expense"
     if category.category_type != expected_type or not category.is_active:
       raise HTTPException(status_code=422, detail="Select an active category with the matching type")
+  elif classification == "swapping" and activity.linked_transaction_id is not None:
+    transaction = db.get(Transaction, activity.linked_transaction_id)
+    if transaction is not None and transaction.source == "sepay":
+      transaction.transaction_type = "swapping"
+      transaction.category_id = None
+      transaction.category = None
 
   if category is not None:
     expected_type = "income" if classification == "income" else "expense"

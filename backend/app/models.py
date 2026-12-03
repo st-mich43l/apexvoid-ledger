@@ -161,7 +161,7 @@ class SePayBankActivity(Base):
       name="ck_sepay_activity_processing_status",
     ),
     CheckConstraint(
-      '"classification" IN (\'unreviewed\', \'income\', \'expense\', \'internal_transfer\', \'loan_repayment\', \'loan_interest\', \'savings_transfer\')',
+      '"classification" IN (\'unreviewed\', \'income\', \'expense\', \'internal_transfer\', \'swapping\', \'loan_repayment\', \'loan_interest\', \'savings_transfer\')',
       name="ck_sepay_activity_classification",
     ),
     CheckConstraint("amount > 0", name="ck_sepay_activity_amount_positive"),
