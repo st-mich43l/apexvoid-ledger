@@ -171,12 +171,19 @@ def test_swapping_classification_excludes_incoming_and_outgoing_activity_from_ca
     assert classified.status_code == 200, classified.text
     assert classified.json()["classification"] == "swapping"
     assert classified.json()["processingStatus"] == "processed"
+    assert classified.json()["linkedTransactionId"] is not None
 
   linked = db_session.get(Transaction, linked_id)
   assert linked is not None
   assert linked.transaction_type == "swapping"
   assert linked.category_id is None
-  assert db_session.query(Transaction).count() == 1
+  assert db_session.query(Transaction).count() == 2
+  swapping_entries = auth_client.get(
+    "/api/transactions?year=2026&month=10&type=swapping"
+  ).json()
+  assert len(swapping_entries) == 2
+  assert {entry["categoryName"] for entry in swapping_entries} == {"Swapping"}
+  assert {entry["source"] for entry in swapping_entries} == {"sepay"}
   summary = auth_client.get(
     "/api/cashflow/summary?year=2026&month=10&currency=VND"
   ).json()

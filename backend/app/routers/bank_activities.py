@@ -231,9 +231,28 @@ def classify_bank_activity(
     expected_type = "income" if classification == "income" else "expense"
     if category.category_type != expected_type or not category.is_active:
       raise HTTPException(status_code=422, detail="Select an active category with the matching type")
-  elif classification == "swapping" and activity.linked_transaction_id is not None:
-    transaction = db.get(Transaction, activity.linked_transaction_id)
-    if transaction is not None and transaction.source == "sepay":
+  elif classification == "swapping":
+    transaction = (
+      db.get(Transaction, activity.linked_transaction_id)
+      if activity.linked_transaction_id is not None
+      else None
+    )
+    if transaction is None:
+      transaction = Transaction(
+        user_id=current_user.id,
+        transaction_type="swapping",
+        category_id=None,
+        amount=activity.amount,
+        currency=activity.currency,
+        occurred_at=as_utc(activity.occurred_at),
+        description=activity.description or f"SePay {activity.provider_transaction_id}",
+        source="sepay",
+        external_id=f"sepay:{activity.provider}:{activity.provider_transaction_id}",
+      )
+      db.add(transaction)
+      db.flush()
+      activity.linked_transaction_id = transaction.id
+    else:
       transaction.transaction_type = "swapping"
       transaction.category_id = None
       transaction.category = None
