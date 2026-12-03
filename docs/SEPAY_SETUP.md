@@ -716,9 +716,11 @@ For a pending item, Cash Flow sends the selected classification to
 require a category of the matching type. An outgoing `loan_repayment` uses the
 default active **Loan** expense category and creates one normal linked expense;
 it does not use or modify any loan record.
-`internal_transfer` and `savings_transfer` remain bank activity without
-creating a normal income/expense transaction. Sending `unreviewed` returns the
-item to review when it has no linked transaction.
+`internal_transfer`, `swapping`, and `savings_transfer` remain bank activity
+without creating a normal income/expense transaction. Sending `unreviewed`
+returns the item to review when it has no linked transaction. If a previously
+linked income or expense is reclassified as `swapping`, its linked transaction
+is preserved as a Swapping activity record and excluded from Cash Flow.
 
 ### Classification and exactly-once behavior
 

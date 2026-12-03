@@ -10,7 +10,7 @@ import { selectClassName } from '../ui/Field'
 
 interface BankActivityListProps { activities: BankActivity[]; categories: Category[]; loading: boolean; monthLabel: string; onChanged: () => Promise<void>; compact?: boolean; onReview?: () => void }
 type Draft = { classification: BankActivityClassification; categoryId: string }
-const classificationOptions: Array<{ value: BankActivityClassification; label: string }> = [{ value: 'unreviewed', label: 'Unreviewed' }, { value: 'income', label: 'Income' }, { value: 'expense', label: 'Expense' }, { value: 'internal_transfer', label: 'Internal transfer' }, { value: 'loan_repayment', label: 'Loan repayment' }, { value: 'loan_interest', label: 'Loan interest' }, { value: 'savings_transfer', label: 'Savings transfer' }]
+const classificationOptions: Array<{ value: BankActivityClassification; label: string }> = [{ value: 'unreviewed', label: 'Unreviewed' }, { value: 'income', label: 'Income' }, { value: 'expense', label: 'Expense' }, { value: 'internal_transfer', label: 'Internal transfer' }, { value: 'swapping', label: 'Swapping' }, { value: 'loan_repayment', label: 'Loan repayment' }, { value: 'loan_interest', label: 'Loan interest' }, { value: 'savings_transfer', label: 'Savings transfer' }]
 const needsCategory = (value: BankActivityClassification) => value === 'income' || value === 'expense' || value === 'loan_interest'
 
 export function BankActivityList({ activities, categories, loading, monthLabel, onChanged, compact = false, onReview }: BankActivityListProps) {

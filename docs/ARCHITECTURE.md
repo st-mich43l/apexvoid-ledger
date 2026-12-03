@@ -294,9 +294,10 @@ provider transaction ID is acknowledged without creating another bank activity
 or Cash Flow transaction. Incoming and outgoing events use the same path, and
 unmatched or ambiguous events remain reviewable rather than being assigned to
 another user. `income`, `expense`, and `loan_interest` classifications create
-ordinary Cash Flow transactions; `internal_transfer`, `loan_repayment`, and
-`savings_transfer` remain bank-activity classifications so they cannot inflate
-income or expense totals.
+ordinary Cash Flow transactions; `internal_transfer`, `swapping`,
+`loan_repayment`, and `savings_transfer` remain non-income/expense
+classifications so they cannot inflate monthly totals. Reclassifying a linked
+transaction as `swapping` preserves it as a Swapping activity record.
 
 The Monthly Living Budget rule is stored on the existing connected primary
 account. It is enabled only with an active expense category and at least one

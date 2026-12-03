@@ -12,6 +12,7 @@ export type BankActivityClassification =
   | 'income'
   | 'expense'
   | 'internal_transfer'
+  | 'swapping'
   | 'loan_repayment'
   | 'loan_interest'
   | 'savings_transfer'

@@ -130,6 +130,62 @@ def test_outgoing_without_a_rule_stays_uncategorized_for_review(
   assert db_session.query(Transaction).count() == 0
 
 
+def test_swapping_classification_excludes_incoming_and_outgoing_activity_from_cash_flow(
+  auth_client: TestClient,
+  client: TestClient,
+  db_session: Session,
+  user,
+  monkeypatch,
+):
+  monkeypatch.setenv("SEPAY_WEBHOOK_API_KEY", "webhook-test-key")
+  add_account(db_session, user.id)
+  for transaction_id, direction in ((92780, "in"), (92781, "out")):
+    accepted = client.post(
+      "/api/integrations/sepay/webhook",
+      json=payload(transaction_id=transaction_id, direction=direction),
+      headers=webhook_headers(),
+    )
+    assert accepted.status_code == 200, accepted.text
+
+  activities = (
+    db_session.query(SePayBankActivity)
+    .order_by(SePayBankActivity.provider_transaction_id.asc())
+    .all()
+  )
+  expense_category = next(
+    item
+    for item in auth_client.get("/api/categories?type=expense").json()
+    if item["name"] == "Food"
+  )
+  created_expense = auth_client.patch(
+    f"/api/bank-activities/{activities[1].id}",
+    json={"classification": "expense", "categoryId": expense_category["id"]},
+  )
+  assert created_expense.status_code == 200, created_expense.text
+  linked_id = created_expense.json()["linkedTransactionId"]
+
+  for activity in activities:
+    classified = auth_client.patch(
+      f"/api/bank-activities/{activity.id}", json={"classification": "swapping"}
+    )
+    assert classified.status_code == 200, classified.text
+    assert classified.json()["classification"] == "swapping"
+    assert classified.json()["processingStatus"] == "processed"
+
+  linked = db_session.get(Transaction, linked_id)
+  assert linked is not None
+  assert linked.transaction_type == "swapping"
+  assert linked.category_id is None
+  assert db_session.query(Transaction).count() == 1
+  summary = auth_client.get(
+    "/api/cashflow/summary?year=2026&month=10&currency=VND"
+  ).json()
+  assert summary["income"] == 0
+  assert summary["expenses"] == 0
+  assert summary["netCashFlow"] == 0
+  assert summary["transactionCount"] == 0
+
+
 def test_auto_categorizes_high_confidence_outgoing_and_deduplicates_delivery(
   auth_client: TestClient,
   client: TestClient,
