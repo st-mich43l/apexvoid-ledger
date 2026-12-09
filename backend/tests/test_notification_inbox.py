@@ -95,12 +95,20 @@ def test_subscription_is_encrypted_and_cannot_be_taken_by_another_user(session, 
   assert first["id"] == second["id"]
   stored = session.get(PushSubscription, first["id"])
   assert payload.endpoint not in stored.material_ciphertext
+  session.add(NotificationDelivery(notification_id="one", subscription_id=stored.id))
+  session.commit()
   with pytest.raises(HTTPException) as error:
     register_subscription(payload, db=session, user=bob)
   assert error.value.status_code == 409
   with pytest.raises(HTTPException) as error:
     delete_subscription(first["id"], db=session, user=bob)
   assert error.value.status_code == 404
+  assert session.get(PushSubscription, first["id"]) is not None
+
+  delete_subscription(first["id"], db=session, user=alice)
+  assert session.get(PushSubscription, first["id"]) is None
+  assert session.query(NotificationDelivery).filter_by(subscription_id=first["id"]).count() == 0
+  assert session.get(Notification, "one") is not None
 
 
 def test_sepay_webhook_retry_does_not_duplicate_notifications(session, monkeypatch):

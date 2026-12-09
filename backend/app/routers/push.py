@@ -92,8 +92,8 @@ def delete_subscription(subscription_id: str, db: Session = Depends(get_db), use
   record = db.query(PushSubscription).filter(PushSubscription.id == subscription_id, PushSubscription.user_id == user.id).first()
   if record is None:
     raise HTTPException(status_code=404, detail="Subscription not found")
-  record.enabled = False
-  db.query(NotificationDelivery).filter(NotificationDelivery.subscription_id == record.id, NotificationDelivery.status == "pending").update({"status": "cancelled", "last_error": "device_disabled"}, synchronize_session=False)
+  db.query(NotificationDelivery).filter(NotificationDelivery.subscription_id == record.id).delete(synchronize_session=False)
+  db.delete(record)
   db.commit()
 
 
