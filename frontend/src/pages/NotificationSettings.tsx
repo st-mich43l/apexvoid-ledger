@@ -58,6 +58,7 @@ export function NotificationSettingsPage() {
   }
 
   async function revoke(device: PushDevice) {
+    if (!window.confirm('Permanently delete this notification device?')) return
     setBusy(true); setError(null)
     try {
       await deletePushDevice(device.id)
@@ -66,8 +67,9 @@ export function NotificationSettingsPage() {
         await (await registration?.pushManager.getSubscription())?.unsubscribe()
         rememberPushDevice(null); setCurrentId(null)
       }
+      setMessage('Notification device deleted.')
       await load()
-    } catch { setError('Could not disable that device.') } finally { setBusy(false) }
+    } catch { setError('Could not delete that device.') } finally { setBusy(false) }
   }
 
   return <section className="mx-auto max-w-4xl"><PageHeader eyebrow="Your account" title="Notification settings" description="Manage browser delivery and your devices." />
@@ -78,7 +80,7 @@ export function NotificationSettingsPage() {
       {!publicKey && <p className="mt-2 text-sm text-ledger-text-secondary">Push delivery is not configured on the server.</p>}
       <div className="mt-4 flex flex-wrap gap-2"><Button type="button" onClick={() => void enable()} disabled={busy || !publicKey || permission === 'unsupported' || permission === 'denied'}>Enable on this device</Button>{currentId && <Button type="button" variant="outline" disabled={busy} onClick={() => void sendTestPush(currentId).then(() => setMessage('Test notification queued. Delivery is not guaranteed.')).catch(() => setError('Could not queue a test notification.'))}>Send test</Button>}</div>
     </Card>
-    <Card><h2 className="font-semibold text-ledger-text">Devices</h2>{devices.length === 0 ? <p className="mt-2 text-sm text-ledger-text-secondary">No registered devices.</p> : <ul className="mt-3 divide-y divide-ledger-border">{devices.map(device => <li key={device.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div className="min-w-0"><p className="break-words text-sm text-ledger-text">{device.deviceName}{device.id === currentId ? ' · This device' : ''}</p><p className="text-xs text-ledger-text-secondary">{device.enabled ? 'Enabled' : 'Disabled'}</p></div>{device.enabled && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void revoke(device)}>Disable</Button>}</li>)}</ul>}</Card>
+    <Card><h2 className="font-semibold text-ledger-text">Devices</h2><p className="mt-1 text-sm text-ledger-text-secondary">Delete devices you no longer use. This removes their saved push subscription.</p>{devices.length === 0 ? <p className="mt-2 text-sm text-ledger-text-secondary">No registered devices.</p> : <ul className="mt-3 divide-y divide-ledger-border">{devices.map(device => <li key={device.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div className="min-w-0"><p className="break-words text-sm text-ledger-text">{device.deviceName}{device.id === currentId ? ' · This device' : ''}</p><p className="text-xs text-ledger-text-secondary">{device.enabled ? 'Enabled' : 'Disabled'}</p></div><Button variant="ghost" size="sm" disabled={busy} onClick={() => void revoke(device)}>Delete</Button></li>)}</ul>}</Card>
     {preferences && <Card><h2 className="font-semibold text-ledger-text">Notification preferences</h2><p className="mt-1 text-sm text-ledger-text-secondary">Choose which events appear in your inbox and are sent to enabled devices.</p><label className="mt-4 flex min-h-11 items-center gap-3 text-sm text-ledger-text"><input type="checkbox" checked={preferences.bankActivity} onChange={event => setPreferences({ ...preferences, bankActivity: event.target.checked })} />Bank activity</label><p className="text-xs text-ledger-text-secondary">Budget alerts, payment reminders and monthly summaries are not available yet.</p><Button className="mt-4" disabled={busy} onClick={() => void saveNotificationPreferences(preferences).then(() => setMessage('Preferences saved.')).catch(() => setError('Could not save preferences.'))}>Save preferences</Button></Card>}
     </div></section>
 }
